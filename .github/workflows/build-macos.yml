@@ -1,5 +1,10 @@
 name: Build Notch Studio for macOS
 
+# Do not cancel a queued macOS build when another push arrives.
+concurrency:
+  group: notch-studio-macos-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:
   push:
@@ -18,7 +23,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
