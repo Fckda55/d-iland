@@ -1,0 +1,6 @@
+NotchStudio.xcodeproj/
+build/
+dist/
+snapshots/
+Resources/Info.plist
+.DS_Store

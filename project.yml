@@ -1,0 +1,52 @@
+name: NotchStudio
+options:
+  bundleIdPrefix: com.notchstudio
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  NotchStudio:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/NotchStudio
+      - path: Resources/Assets.xcassets
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Notch Studio
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.utilities
+        NSAppleEventsUsageDescription: Notch Studio показывает текущий трек и управляет воспроизведением в Apple Music и Spotify.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.notchstudio.app
+        PRODUCT_NAME: NotchStudio
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_APP_SANDBOX: NO
+        CODE_SIGN_IDENTITY: "-"
+  NotchStudioTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: NotchStudio
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.notchstudio.tests
+schemes:
+  NotchStudio:
+    build:
+      targets:
+        NotchStudio: all
+        NotchStudioTests: [test]
+    test:
+      targets: [NotchStudioTests]

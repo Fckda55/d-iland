@@ -1,0 +1,118 @@
+name: Build Notch Studio for macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "Sources/**"
+      - "Tests/**"
+      - "Resources/**"
+      - "scripts/**"
+      - "project.yml"
+      - ".github/workflows/build-macos.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: xcodebuild -version && uname -m
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Unit tests
+        run: |
+          xcodebuild -project NotchStudio.xcodeproj -scheme NotchStudio -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/Tests" test
+
+      - name: Build Release app (arm64)
+        run: |
+          xcodebuild -project NotchStudio.xcodeproj -scheme NotchStudio -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/Release" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+
+      - name: Ad-hoc sign and verify the bundle
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/Release/Build/Products/Release/NotchStudio.app"
+          test -d "$APP" || { echo "::error::No .app was produced"; exit 1; }
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          test "$(lipo -archs "$APP/Contents/MacOS/NotchStudio")" = "arm64"
+          plutil -p "$APP/Contents/Info.plist"
+
+      - name: Package DMG
+        run: |
+          set -euo pipefail
+          mkdir -p dist "$RUNNER_TEMP/dmg"
+          ditto "$RUNNER_TEMP/Release/Build/Products/Release/NotchStudio.app" "$RUNNER_TEMP/dmg/NotchStudio.app"
+          ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
+          hdiutil create -volname "Notch Studio" -srcfolder "$RUNNER_TEMP/dmg" -ov -format UDZO dist/NotchStudio-macOS-arm64.dmg
+          (cd dist && shasum -a 256 NotchStudio-macOS-arm64.dmg > NotchStudio-macOS-arm64.dmg.sha256)
+
+      - name: Smoke test the app from the DMG
+        run: |
+          set -euo pipefail
+          hdiutil attach dist/NotchStudio-macOS-arm64.dmg -mountpoint "$RUNNER_TEMP/mnt" -nobrowse
+          ditto "$RUNNER_TEMP/mnt/NotchStudio.app" "$RUNNER_TEMP/installed/NotchStudio.app"
+          hdiutil detach "$RUNNER_TEMP/mnt"
+          BIN="$RUNNER_TEMP/installed/NotchStudio.app/Contents/MacOS/NotchStudio"
+          "$BIN" & PID=$!
+          sleep 15
+          kill -0 $PID || { echo "::error::App exited during launch"; exit 1; }
+          swift scripts/smoke-test.swift $PID || { echo "::error::Island window is not on screen"; exit 1; }
+          kill $PID
+          "$BIN" --snapshot "$PWD/snapshots" & SNAP=$!
+          ( sleep 90; kill $SNAP 2>/dev/null ) & 
+          wait $SNAP
+          ls -la snapshots
+          test -s snapshots/compact.png
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NotchStudio-macOS-arm64
+          path: dist/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: interface-snapshots
+          path: snapshots/
+          if-no-files-found: ignore
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NotchStudio-macOS-arm64
+          path: dist
+      - name: Publish or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v0.1.0
+        run: |
+          set -euo pipefail
+          NOTES="Notch Studio для Mac на Apple Silicon (macOS 14+). Сборка не нотаризована: после первого запуска откройте Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть». Собрано из коммита $GITHUB_SHA."
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber -R "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --notes "$NOTES" -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Notch Studio 0.1.0" --notes "$NOTES"
+          fi
