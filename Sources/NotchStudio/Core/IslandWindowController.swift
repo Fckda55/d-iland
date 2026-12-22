@@ -99,7 +99,7 @@ final class IslandWindowController {
         guard let panel, let geometry, model.hoverEnabled else { return }
         let inside = geometry.isHovering(NSEvent.mouseLocation, expanded: model.isExpanded)
         // Do not collapse while the user is typing in notes or in an embedded web page.
-        if !inside, model.isExpanded, panel.isKeyWindow, model.activeModule == .notes || model.activeModule == .ai { return }
+        if !inside && model.isExpanded && panel.isKeyWindow && (model.activeModule == .notes || model.activeModule == .ai) { return }
         if model.isExpanded != inside { model.isExpanded = inside }
     }
 }
