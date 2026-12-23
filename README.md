@@ -3,7 +3,7 @@
 Нативное приложение для macOS (Swift, SwiftUI, AppKit): панель, растущая из выреза MacBook.
 
 ## Установка
-1. Скачайте `NotchStudio-macOS-arm64.dmg` со страницы [Releases](https://github.com/Fckda55/d-iland/releases/latest). Нужны Mac на Apple Silicon и macOS 14+.
+1. Скачайте `NotchStudio-macOS-universal.dmg` со страницы [Releases](https://github.com/Fckda55/d-iland/releases/latest). Подходит для Mac на Apple Silicon и Intel, macOS 14+.
 2. Откройте DMG и перетащите NotchStudio в «Программы».
 3. Запустите. macOS заблокирует первый запуск: сборка подписана только ad-hoc и **не нотаризована**. Откройте Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть».
 4. Значок появится в строке меню, панель — у выреза. Наведите на неё курсор.
@@ -11,7 +11,7 @@
 Сборка из исходников: `brew install xcodegen && xcodegen generate`, далее Xcode или `./Build-and-Install.command`.
 
 ## Функции
-«Проверено в CI» — автотест или запуск на сервере GitHub (без выреза, без плеера и без действий пользователя). На реальном MacBook Air M5 приложение не проверялось.
+«CI» — автотест или запуск на Intel-сервере GitHub (только x86_64; без выреза, без плеера и без действий пользователя). Версия arm64 собрана, но не запускалась. На реальном MacBook Air M5 приложение не проверялось.
 
 | Feature | Status | Evidence or limitation |
 |---|---|---|
