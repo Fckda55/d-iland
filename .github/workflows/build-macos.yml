@@ -2,7 +2,7 @@ name: Build Notch Studio for macOS
 
 # Do not cancel a queued macOS build when another push arrives.
 concurrency:
-  group: notch-studio-macos26-${{ github.ref }}
+  group: notch-studio-macos-intel-${{ github.ref }}
   cancel-in-progress: false
 
 on:
@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -39,13 +39,13 @@ jobs:
       - name: Unit tests
         run: |
           xcodebuild -project NotchStudio.xcodeproj -scheme NotchStudio -configuration Debug \
-            -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/Tests" test
+            -destination 'platform=macOS,arch=x86_64' -derivedDataPath "$RUNNER_TEMP/Tests" test
 
-      - name: Build Release app (arm64)
+      - name: Build universal Release app (Apple Silicon + Intel)
         run: |
           xcodebuild -project NotchStudio.xcodeproj -scheme NotchStudio -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/Release" \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+            ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
 
       - name: Ad-hoc sign and verify the bundle
         run: |
@@ -54,7 +54,7 @@ jobs:
           test -d "$APP" || { echo "::error::No .app was produced"; exit 1; }
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
-          test "$(lipo -archs "$APP/Contents/MacOS/NotchStudio")" = "arm64"
+          lipo -verify_arch arm64 x86_64 "$APP/Contents/MacOS/NotchStudio"
           plutil -p "$APP/Contents/Info.plist"
 
       - name: Package DMG
@@ -63,8 +63,8 @@ jobs:
           mkdir -p dist "$RUNNER_TEMP/dmg"
           ditto "$RUNNER_TEMP/Release/Build/Products/Release/NotchStudio.app" "$RUNNER_TEMP/dmg/NotchStudio.app"
           ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
-          hdiutil create -volname "Notch Studio" -srcfolder "$RUNNER_TEMP/dmg" -ov -format UDZO dist/NotchStudio-macOS-arm64.dmg
-          (cd dist && shasum -a 256 NotchStudio-macOS-arm64.dmg > NotchStudio-macOS-arm64.dmg.sha256)
+          hdiutil create -volname "Notch Studio" -srcfolder "$RUNNER_TEMP/dmg" -ov -format UDZO dist/NotchStudio-macOS-universal.dmg
+          (cd dist && shasum -a 256 NotchStudio-macOS-universal.dmg > NotchStudio-macOS-arm64.dmg.sha256)
 
       - name: Smoke test the app from the DMG
         run: |
@@ -86,7 +86,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: NotchStudio-macOS-arm64
+          name: NotchStudio-macOS-universal
           path: dist/
           if-no-files-found: error
 
@@ -106,7 +106,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: NotchStudio-macOS-arm64
+          name: NotchStudio-macOS-universal
           path: dist
       - name: Publish or update the release
         env:
@@ -114,7 +114,7 @@ jobs:
           TAG: v0.1.0
         run: |
           set -euo pipefail
-          NOTES="Notch Studio для Mac на Apple Silicon (macOS 14+). Сборка не нотаризована: после первого запуска откройте Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть». Собрано из коммита $GITHUB_SHA."
+          NOTES="Notch Studio для Mac на Apple Silicon и Intel (macOS 14+). Сборка не нотаризована: после первого запуска откройте Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть». Собрано из коммита $GITHUB_SHA."
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber -R "$GITHUB_REPOSITORY"
             gh release edit "$TAG" --notes "$NOTES" -R "$GITHUB_REPOSITORY"
