@@ -28,13 +28,13 @@ final class NotchGeometryTests: XCTestCase {
 
 @MainActor
 final class AppModelTests: XCTestCase {
-    private var defaults: UserDefaults!
-    override func setUp() {
-        UserDefaults().removePersistentDomain(forName: "NotchStudioTests")
-        defaults = UserDefaults(suiteName: "NotchStudioTests")
+    private func freshDefaults() -> UserDefaults {
+        let name = "NotchStudioTests-\(UUID().uuidString)"
+        return UserDefaults(suiteName: name)!
     }
 
     func testSettingsAndNotesSurviveRestart() {
+        let defaults = freshDefaults()
         let first = AppModel(defaults: defaults)
         first.notes = "заметка"; first.character = "Fox"; first.hoverEnabled = false
         first.accent = Color(hex: "FF8800")!
@@ -49,7 +49,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testClipboardHistorySkipsConcealedItemsAndDuplicates() {
-        let model = AppModel(defaults: defaults)
+        let model = AppModel(defaults: freshDefaults())
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         func put(_ text: String, concealed: Bool = false) {
@@ -63,7 +63,7 @@ final class AppModelTests: XCTestCase {
     }
 
     func testClipboardHistoryIsLimited() {
-        let model = AppModel(defaults: defaults)
+        let model = AppModel(defaults: freshDefaults())
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         for i in 0..<40 { board.clearContents(); board.setString("\(i)", forType: .string); model.captureClipboard(from: board) }
