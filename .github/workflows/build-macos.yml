@@ -64,12 +64,12 @@ jobs:
           ditto "$RUNNER_TEMP/Release/Build/Products/Release/NotchStudio.app" "$RUNNER_TEMP/dmg/NotchStudio.app"
           ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
           hdiutil create -volname "Notch Studio" -srcfolder "$RUNNER_TEMP/dmg" -ov -format UDZO dist/NotchStudio-macOS-universal.dmg
-          (cd dist && shasum -a 256 NotchStudio-macOS-universal.dmg > NotchStudio-macOS-arm64.dmg.sha256)
+          (cd dist && shasum -a 256 NotchStudio-macOS-universal.dmg > NotchStudio-macOS-universal.dmg.sha256)
 
       - name: Smoke test the app from the DMG
         run: |
           set -euo pipefail
-          hdiutil attach dist/NotchStudio-macOS-arm64.dmg -mountpoint "$RUNNER_TEMP/mnt" -nobrowse
+          hdiutil attach dist/NotchStudio-macOS-universal.dmg -mountpoint "$RUNNER_TEMP/mnt" -nobrowse
           ditto "$RUNNER_TEMP/mnt/NotchStudio.app" "$RUNNER_TEMP/installed/NotchStudio.app"
           hdiutil detach "$RUNNER_TEMP/mnt"
           BIN="$RUNNER_TEMP/installed/NotchStudio.app/Contents/MacOS/NotchStudio"
