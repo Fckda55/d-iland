@@ -54,7 +54,7 @@ jobs:
           test -d "$APP" || { echo "::error::No .app was produced"; exit 1; }
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
-          lipo -verify_arch arm64 x86_64 "$APP/Contents/MacOS/NotchStudio"
+          lipo "$APP/Contents/MacOS/NotchStudio" -verify_arch arm64 x86_64
           plutil -p "$APP/Contents/Info.plist"
 
       - name: Package DMG
