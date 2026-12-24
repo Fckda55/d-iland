@@ -29,6 +29,15 @@ struct SettingsRootView: View {
             header("Общие", "Запуск и поведение приложения")
             Toggle("Раскрывать остров при наведении", isOn: $model.hoverEnabled)
             Toggle("Уменьшить анимации", isOn: $model.reduceMotion)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack { Text("Размер панели"); Spacer(); Text("\(Int(model.islandScale * 100))%").monospacedDigit().foregroundStyle(.secondary) }
+                Slider(value: $model.islandScale, in: 0.72...1.0, step: 0.02)
+                HStack { Text("Компактнее"); Spacer(); Text("Крупнее") }.font(.caption2).foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 7) {
+                HStack { Text("Плавность анимации"); Spacer(); Text(String(format: "%.2f с", model.animationDuration)).monospacedDigit().foregroundStyle(.secondary) }
+                Slider(value: $model.animationDuration, in: 0.22...0.65, step: 0.01)
+            }
             Button("Добавить Notch Studio в автозагрузку") { registerLoginItem() }
             if !loginMessage.isEmpty { Text(loginMessage).font(.caption).foregroundStyle(.secondary) }
             Text("Приложение работает в фоне. Закрытие окна настроек не выключает остров.").font(.footnote).foregroundStyle(.secondary)
@@ -40,6 +49,10 @@ struct SettingsRootView: View {
             Text("Остров привязывается к верхней центральной зоне дисплея и раскрывается при наведении. Геометрия safe area зависит от конкретной модели и внешнего дисплея.").font(.callout).foregroundStyle(.secondary)
             Toggle("Автоматическое раскрытие", isOn: $model.hoverEnabled)
             Toggle("Уменьшить движение", isOn: $model.reduceMotion)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack { Text("Размер раскрытого острова"); Spacer(); Text("\(Int(model.islandScale * 100))%").foregroundStyle(.secondary) }
+                Slider(value: $model.islandScale, in: 0.72...1.0, step: 0.02)
+            }
             Toggle("Показывать поверх полноэкранных приложений", isOn: $model.showInFullScreen)
             Text("Подсказка: в полноэкранных приложениях macOS может управлять видимостью системных окон. Полное подавление в играх требует отдельной проверки каждого режима отображения.").font(.footnote).foregroundStyle(.secondary)
         }
