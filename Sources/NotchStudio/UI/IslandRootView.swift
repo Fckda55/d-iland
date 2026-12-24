@@ -26,9 +26,8 @@ struct IslandRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(shape.fill(Color.black))
-        .overlay(shape.stroke(model.accent.opacity(model.isExpanded ? 0.45 : 0), lineWidth: 0.8))
-        .clipShape(shape)
-        .animation(model.reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: model.isExpanded)
+                .clipShape(shape)
+        .animation(model.reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.88), value: model.isExpanded)
         .environment(\.colorScheme, .dark)
     }
 
@@ -54,14 +53,14 @@ struct IslandRootView: View {
     private var countdownText: String { String(format: "%d:%02d", model.timerSeconds / 60, model.timerSeconds % 60) }
 
     private var expandedContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("NOTCH STUDIO").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(2).foregroundStyle(model.accent)
-                    Text("Центр управления").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                    Text("Центр управления").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                 }
                 Spacer()
-                Button { SettingsWindow.show() } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 15)).foregroundStyle(.white.opacity(0.8)).padding(8).background(.white.opacity(0.08), in: Circle()) }.buttonStyle(.plain)
+                Button { SettingsWindow.show() } label: { Image(systemName: "gearshape").font(.system(size: 14)).foregroundStyle(.white.opacity(0.8)).padding(8).background(.white.opacity(0.08), in: Circle()) }.buttonStyle(.plain)
             }
             ScrollView(.horizontal, showsIndicators: false) {
               HStack(spacing: 6) {
@@ -100,11 +99,11 @@ struct IslandRootView: View {
     }
     private var musicView: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) { RoundedRectangle(cornerRadius: 15).fill(LinearGradient(colors: [model.accent.opacity(0.8), .purple.opacity(0.6), .black], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 76, height: 76).overlay(Image(systemName: "music.note").font(.system(size: 28)).foregroundStyle(.white)); VStack(alignment: .leading, spacing: 4) { Text(model.musicTitle).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(2); Text(model.musicArtist).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1); Text("Apple Music / Spotify").font(.system(size: 9)).foregroundStyle(model.accent) } }
+            HStack(spacing: 12) { RoundedRectangle(cornerRadius: 13).fill(LinearGradient(colors: [model.accent.opacity(0.8), .purple.opacity(0.6), .black], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 62, height: 62).overlay(Image(systemName: "music.note").font(.system(size: 28)).foregroundStyle(.white)); VStack(alignment: .leading, spacing: 4) { Text(model.musicTitle).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(2); Text(model.musicArtist).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1); Text(model.musicSource.isEmpty ? "Apple Music / Spotify" : model.musicSource).font(.system(size: 9)).foregroundStyle(model.accent) } }
             HStack { Button { model.mediaCommand("previous track") } label: { Image(systemName: "backward.fill") }; Spacer(); Button { model.mediaCommand(model.musicPlaying ? "pause" : "play") } label: { Image(systemName: model.musicPlaying ? "pause.fill" : "play.fill").font(.system(size: 17)).padding(12).background(model.accent, in: Circle()).foregroundStyle(.black) }; Spacer(); Button { model.mediaCommand("next track") } label: { Image(systemName: "forward.fill") } }.buttonStyle(.plain).foregroundStyle(.white)
             HStack { Image(systemName: "speaker.fill").foregroundStyle(.white.opacity(0.5)); Slider(value: $model.systemVolume, in: 0...100, onEditingChanged: { _ in model.setSystemVolume(model.systemVolume) }); Image(systemName: "speaker.wave.3.fill").foregroundStyle(.white.opacity(0.5)) }.font(.system(size: 10))
             Button("Обновить информацию о треке") { model.refreshMusic() }.font(.system(size: 10)).foregroundStyle(model.accent).buttonStyle(.plain)
-        }.padding(14).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
+        }.padding(11).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 17))
     }
     private var weatherView: some View {
         VStack(alignment: .leading, spacing: 12) {
