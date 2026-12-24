@@ -102,7 +102,7 @@ jobs:
           pkill -x "QuickTime Player" || true
           "$BIN" --snapshot "$PWD/snapshots" & SNAP=$!
           # A frozen interface must fail the build and show where it froze.
-          ( sleep 75; if kill -0 $SNAP 2>/dev/null; then ls snapshots; sample $SNAP 2 -file "$RUNNER_TEMP/hang.txt" >/dev/null 2>&1; echo "HANG STACK"; sed -n '/Call graph/,/Total number/p' "$RUNNER_TEMP/hang.txt" | cut -c1-230 | head -170; kill -9 $SNAP; fi ) &
+          ( sleep 75; if kill -0 $SNAP 2>/dev/null; then ls snapshots; sample $SNAP 2 -file "$RUNNER_TEMP/hang.txt" >/dev/null 2>&1; echo "HANG STACK"; sed -n '/Call graph/,/Total number/p' "$RUNNER_TEMP/hang.txt" | sed -E 's/^[ +!:|]+//' | cut -c1-160 | head -150; sed -n '/Sort by top of stack/,/Binary Images/p' "$RUNNER_TEMP/hang.txt" | head -20; kill -9 $SNAP; fi ) &
           wait $SNAP
           ls -la snapshots
           test -s snapshots/compact.png

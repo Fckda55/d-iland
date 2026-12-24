@@ -1,29 +1,32 @@
 import SwiftUI
 import AppKit
 import AVFoundation
+import QuickLookThumbnailing
 
-/// File icons drawn once into plain bitmaps.
-/// Passing NSWorkspace's own icon image to SwiftUI on macOS 26 never finishes updating and freezes the app.
-@MainActor
-enum FileIcons {
-    private static var cache: [URL: Image] = [:]
+/// Preview or icon of a file, made in the background.
+/// Asking the system for an icon on the main thread can block, which would freeze the whole island.
+struct FileThumbnail: View {
+    let url: URL
+    @State private var image: CGImage?
 
-    static func image(for url: URL) -> Image {
-        if let known = cache[url] { return known }
-        let image = render(url).map { Image(decorative: $0, scale: 2) } ?? Image(systemName: "doc")
-        cache[url] = image
-        return image
+    var body: some View {
+        Group {
+            if let image {
+                Image(decorative: image, scale: 2).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            } else {
+                Image(systemName: "doc").font(.system(size: 26, weight: .light)).foregroundStyle(.white.opacity(0.5))
+            }
+        }
+        .frame(width: 46, height: 46)
+        .task(id: url) { image = await Self.make(url) }
     }
 
-    private static func render(_ url: URL) -> CGImage? {
-        let side = 128
-        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
-                                            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-        NSWorkspace.shared.icon(forFile: url.path).draw(in: NSRect(x: 0, y: 0, width: side, height: side))
-        return bitmap.cgImage
+    private static func make(_ url: URL) async -> CGImage? {
+        await Task.detached(priority: .userInitiated) {
+            let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 46, height: 46), scale: 2, representationTypes: .all)
+            request.iconMode = true
+            return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
+        }.value
     }
 }
 
@@ -56,7 +59,7 @@ struct ShelfView: View {
 
     private func tile(_ url: URL) -> some View {
         VStack(spacing: 5) {
-            FileIcons.image(for: url).resizable().scaledToFit().frame(width: 46, height: 46)
+            FileThumbnail(url: url)
             Text(url.lastPathComponent).font(.system(size: 9)).foregroundStyle(.white.opacity(0.8)).lineLimit(2).multilineTextAlignment(.center)
         }
         .frame(width: 78, height: 88)
