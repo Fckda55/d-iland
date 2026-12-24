@@ -20,6 +20,8 @@ final class AppModel: ObservableObject {
     }
     @Published var hoverEnabled: Bool { didSet { defaults.set(hoverEnabled, forKey: "hover") } }
     @Published var reduceMotion: Bool { didSet { defaults.set(reduceMotion, forKey: "reduceMotion") } }
+    @Published var islandScale: Double { didSet { defaults.set(islandScale, forKey: "islandScale") } }
+    @Published var animationDuration: Double { didSet { defaults.set(animationDuration, forKey: "animationDuration") } }
     @Published var showInFullScreen: Bool { didSet { defaults.set(showInFullScreen, forKey: "fullScreen") } }
     @Published var character: String { didSet { defaults.set(character, forKey: "character") } }
     @Published var notes: String { didSet { saveNotes() } }
@@ -34,6 +36,7 @@ final class AppModel: ObservableObject {
     @Published var musicTitle = "Нет активного трека"
     @Published var musicArtist = "Откройте Apple Music или Spotify"
     @Published var musicPlaying = false
+    @Published var musicSource = ""
     @Published var systemVolume = 50.0
     @Published var wifiName = "Проверка…"
 
@@ -50,6 +53,8 @@ final class AppModel: ObservableObject {
         enabledModules = defaults.stringArray(forKey: "modules").map { Set($0.compactMap(IslandModule.init(rawValue:))) } ?? Set(IslandModule.allCases)
         hoverEnabled = defaults.object(forKey: "hover") as? Bool ?? true
         reduceMotion = defaults.bool(forKey: "reduceMotion")
+        islandScale = min(1.0, max(0.72, defaults.object(forKey: "islandScale") as? Double ?? 0.86))
+        animationDuration = min(0.65, max(0.22, defaults.object(forKey: "animationDuration") as? Double ?? 0.42))
         showInFullScreen = defaults.bool(forKey: "fullScreen")
         character = defaults.string(forKey: "character") ?? "Eyes"
         notes = defaults.string(forKey: "notes") ?? ""
@@ -135,12 +140,12 @@ final class AppModel: ObservableObject {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    /// The running player, or nil. Scripting an app that is not running would launch or prompt for it.
-    private var player: String? {
-        let running = { (id: String) in !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty }
-        if running("com.spotify.client") { return "Spotify" }
-        if running("com.apple.Music") { return "Music" }
-        return nil
+    /// Query only already-running players; prefer the one that is actually playing.
+    private var runningPlayers: [String] {
+        let candidates = [("com.spotify.client", "Spotify"), ("com.apple.Music", "Music")]
+        return candidates.compactMap { bundleID, name in
+            NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty ? nil : name
+        }
     }
 
     @discardableResult
@@ -150,20 +155,45 @@ final class AppModel: ObservableObject {
         return error == nil ? result?.stringValue : nil
     }
 
+    private func musicSnapshot(for app: String) -> (title: String, artist: String, state: String)? {
+        let script = """
+        tell application "\(app)"
+            if it is not running then return ""
+            try
+                return (name of current track as text) & "¦" & (artist of current track as text) & "¦" & (player state as text)
+            on error
+                return ""
+            end try
+        end tell
+        """
+        guard let value = appleScript(script), !value.isEmpty else { return nil }
+        let fields = value.components(separatedBy: "¦")
+        guard fields.count == 3, !fields[0].isEmpty else { return nil }
+        return (fields[0], fields[1], fields[2].lowercased())
+    }
+
     func refreshMusic() {
-        guard let player else {
-            musicTitle = "Нет активного трека"; musicArtist = "Откройте Apple Music или Spotify"; musicPlaying = false
+        let snapshots = runningPlayers.compactMap { app -> (String, String, String, String)? in
+            guard let item = musicSnapshot(for: app) else { return nil }
+            return (app, item.title, item.artist, item.state)
+        }
+        guard let selected = snapshots.first(where: { $0.3 == "playing" }) ?? snapshots.first else {
+            musicTitle = "Нет активного трека"
+            musicArtist = "Запустите музыку в Apple Music или Spotify"
+            musicPlaying = false
+            musicSource = ""
             return
         }
-        let script = "tell application \"\(player)\" to return (name of current track) & \"\\n\" & (artist of current track) & \"\\n\" & (player state as string)"
-        guard let parts = appleScript(script)?.components(separatedBy: "\n"), parts.count == 3 else { musicPlaying = false; return }
-        musicTitle = parts[0]; musicArtist = parts[1]; musicPlaying = parts[2] == "playing"
+        musicSource = selected.0
+        musicTitle = selected.1
+        musicArtist = selected.2
+        musicPlaying = selected.3 == "playing"
     }
 
     func mediaCommand(_ command: String) {
-        guard let player else { return }
-        appleScript("tell application \"\(player)\" to \(command)")
-        Task { try? await Task.sleep(nanoseconds: 400_000_000); refreshMusic() }
+        guard !musicSource.isEmpty else { refreshMusic(); return }
+        appleScript("tell application \"\\(musicSource)\" to \\(command)")
+        Task { try? await Task.sleep(nanoseconds: 350_000_000); refreshMusic() }
     }
 
     func refreshVolume() {
