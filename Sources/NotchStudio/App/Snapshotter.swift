@@ -23,6 +23,11 @@ enum Snapshotter {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             await save(island, directory, "compact")
             model.isExpanded = true
+            model.activeModule = .music
+            model.toggleFavorite()
+            model.showFavorites = true
+            await save(island, directory, "expanded-favorites")
+            model.showFavorites = false
             for (module, name) in [(IslandModule.music, "music"), (.weather, "weather"), (.notes, "notes"), (.clipboard, "clipboard")] {
                 model.activeModule = module
                 await save(island, directory, "expanded-\(name)")

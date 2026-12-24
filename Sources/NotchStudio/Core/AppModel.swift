@@ -43,7 +43,12 @@ final class AppModel: ObservableObject {
         didSet { defaults.set(try? JSONEncoder().encode(favorites), forKey: "favorites") }
     }
     @Published var showFavorites = false
-    @Published var activeModule: IslandModule { didSet { defaults.set(activeModule.rawValue, forKey: "activeModule") } }
+    @Published var activeModule: IslandModule {
+        didSet {
+            defaults.set(activeModule.rawValue, forKey: "activeModule")
+            if activeModule != oldValue { showFavorites = false }
+        }
+    }
 
     // MARK: Live state
     @Published var isExpanded = false
