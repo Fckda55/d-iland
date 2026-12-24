@@ -271,7 +271,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
     /// Height of the open island below the notch; each module takes only what it needs.
     var bodyHeight: CGFloat {
         switch self {
-        case .music: 184; case .weather: 214; case .ai: 330; case .characters: 280
+        case .music: 184; case .weather: 228; case .ai: 330; case .characters: 280
         case .notes, .clipboard, .connectivity: 236
         default: 134
         }

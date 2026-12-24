@@ -89,6 +89,12 @@ jobs:
           A="$RUNNER_TEMP/installed/NotchStudio.app/Contents"
           /usr/bin/perl "$A/Resources/mediaremote-adapter.pl" "$A/Frameworks/MediaRemoteAdapter.framework" "$RUNNER_TEMP/mediaremote-adapter/build/MediaRemoteAdapterTestClient" test \
             && echo "Now Playing adapter: functional" || echo "::warning::Now Playing adapter self-test failed on this runner"
+          # Ask a real player to play a file and see whether the adapter reports it.
+          say -o "$RUNNER_TEMP/Adapter check.aiff" "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"
+          perl -e 'alarm 25; exec @ARGV' osascript -e 'tell application "QuickTime Player"' -e "open POSIX file \"$RUNNER_TEMP/Adapter check.aiff\"" -e 'delay 2' -e 'play document 1' -e 'end tell' || echo "QuickTime scripting unavailable"
+          sleep 2
+          echo "Adapter reports: $(perl -e 'alarm 15; exec @ARGV' /usr/bin/perl "$A/Resources/mediaremote-adapter.pl" "$A/Frameworks/MediaRemoteAdapter.framework" get --no-artwork 2>&1 | cut -c1-600)"
+          pkill -x "QuickTime Player" || true
           "$BIN" --snapshot "$PWD/snapshots" & SNAP=$!
           ( sleep 90; kill $SNAP 2>/dev/null ) & 
           wait $SNAP

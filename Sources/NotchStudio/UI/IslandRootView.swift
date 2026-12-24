@@ -83,7 +83,7 @@ struct IslandRootView: View {
             if model.activeModule == .music {
                 musicView
             } else {
-                ScrollView { moduleBody.frame(maxWidth: .infinity, alignment: .leading) }.scrollIndicators(.hidden)
+                ScrollView { moduleBody.frame(maxWidth: .infinity, alignment: .leading) }.scrollIndicators(.never)
             }
         }
         .padding(.horizontal, 24)
@@ -174,10 +174,20 @@ struct IslandRootView: View {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) { weatherCell("Ветер", "\(Int(w.wind)) км/ч", "location.north.fill"); weatherCell("Влажность", "\(w.humidity)%", "humidity.fill"); weatherCell("Давление", "\(Int(w.pressure))", "gauge"); weatherCell("Восход", String(w.sunrise.suffix(5)), "sunrise.fill"); weatherCell("Закат", String(w.sunset.suffix(5)), "sunset.fill"); weatherCell("UV", String(format: "%.1f", w.uv), "sun.max.fill") }
             } else if model.weatherFailed { Text("Не удалось загрузить погоду. Проверьте интернет.").foregroundStyle(.white.opacity(0.6)) }
             else { ProgressView().tint(model.accent); Text("Загружаем погоду…").foregroundStyle(.white.opacity(0.6)) }
-            Button("Обновить") { model.loadWeather() }.buttonStyle(.plain).foregroundStyle(model.accent).font(.system(size: 10))
+            if model.weather == nil && model.weatherFailed { Button("Повторить") { model.loadWeather() }.buttonStyle(.plain).foregroundStyle(model.accent).font(.system(size: 11)) }
         }
     }
-    private func weatherCell(_ title: String, _ value: String, _ icon: String) -> some View { VStack(alignment: .leading, spacing: 5) { Image(systemName: icon).foregroundStyle(model.accent); Text(value).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white); Text(title).font(.system(size: 9)).foregroundStyle(.white.opacity(0.48)) }.frame(maxWidth: .infinity, alignment: .leading).padding(9).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12)) }
+    private func weatherCell(_ title: String, _ value: String, _ icon: String) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon).font(.system(size: 12)).foregroundStyle(.white.opacity(0.8)).frame(width: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(value).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                Text(title).font(.system(size: 9)).foregroundStyle(.white.opacity(0.55))
+            }.lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8).frame(height: 42).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
     private var connectivityView: some View { VStack(spacing: 9) { systemTile("Wi-Fi", detail: model.wifiName, icon: "wifi") { model.openSystemSettings("com.apple.wifi") }; systemTile("Bluetooth", detail: "Устройства и наушники", icon: "dot.radiowaves.left.and.right") { model.openSystemSettings("com.apple.BluetoothSettings") }; systemTile("VPN", detail: "Сетевые подключения", icon: "network") { model.openSystemSettings("com.apple.Network-Settings.extension") } } }
     private var aiView: some View {
         VStack(spacing: 8) {
@@ -189,9 +199,24 @@ struct IslandRootView: View {
             Text("Войдите в свой аккаунт в окне сервиса. Некоторые провайдеры могут запрещать авторизацию во встроенном браузере — тогда используйте кнопку открытия в браузере.").font(.system(size: 9)).foregroundStyle(.white.opacity(0.5))
         }.padding(10).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
     }
-    private var notesView: some View { VStack(alignment: .leading, spacing: 10) { TextEditor(text: $model.notes).font(.system(size: 12)).scrollContentBackground(.hidden).foregroundStyle(.white).frame(height: 110).padding(8).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12)); HStack { Text("Сохраняется автоматически").foregroundStyle(.white.opacity(0.5)); Spacer(); Button(model.timerRunning ? "Стоп" : "Таймер 5 мин") { model.timerRunning ? model.stopTimer() : model.startTimer() } }.font(.system(size: 10)).tint(model.accent); if model.timerRunning { Text("Осталось: \(model.timerSeconds / 60):\(String(format: "%02d", model.timerSeconds % 60))").foregroundStyle(.white) } }.padding(12).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18)) }
+    private var notesView: some View {
+        VStack(spacing: 10) {
+            TextEditor(text: $model.notes)
+                .font(.system(size: 12)).scrollContentBackground(.hidden).scrollIndicators(.never).foregroundStyle(.white)
+                .frame(height: 112).padding(8)
+                .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            HStack {
+                Text("Сохраняется само").foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                Spacer()
+                Button { model.timerRunning ? model.stopTimer() : model.startTimer() } label: {
+                    Label(model.timerRunning ? "Стоп \(countdownText)" : "Таймер 5 мин", systemImage: "timer")
+                        .monospacedDigit().padding(.horizontal, 10).frame(height: 24).background(.white.opacity(0.14), in: Capsule())
+                }.buttonStyle(BounceButtonStyle()).foregroundStyle(.white)
+            }.font(.system(size: 11))
+        }
+    }
     private var batteryView: some View { systemTile("Батарея MacBook", detail: "\(model.batteryPercent)% · \(model.isCharging ? "Питание подключено" : "Работа от аккумулятора")", icon: "battery.100percent") { model.refreshBattery() } }
-    private var clipboardView: some View { VStack(alignment: .leading, spacing: 8) { Text("Последние скопированные тексты").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white); ForEach(Array(model.clipboardItems.prefix(6).enumerated()), id: \.offset) { _, item in Button { model.copyClipboard(item) } label: { Text(item).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(8).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9)) }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.8)) } }.font(.system(size: 10)) }
+    private var clipboardView: some View { VStack(alignment: .leading, spacing: 8) { if model.clipboardItems.isEmpty { Text("Скопированные тексты появятся здесь").foregroundStyle(.white.opacity(0.6)) }; ForEach(Array(model.clipboardItems.prefix(6).enumerated()), id: \.offset) { _, item in Button { model.copyClipboard(item) } label: { Text(item).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(8).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9)) }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.8)) } }.font(.system(size: 10)) }
     private var volumeView: some View { VStack { HStack { Image(systemName: "speaker.fill"); Slider(value: $model.systemVolume, in: 0...100, onEditingChanged: { _ in model.setSystemVolume(model.systemVolume) }); Text("\(Int(model.systemVolume))%") }; Text("Регулируется системная громкость macOS. Раздельная громкость каждого приложения требует виртуального аудиодрайвера.").font(.system(size: 9)).foregroundStyle(.white.opacity(0.5)) }.padding(12).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14)) }
     private var charactersView: some View { VStack(alignment: .leading, spacing: 8) { Text("Персонажи острова").foregroundStyle(.white); LazyVGrid(columns: [GridItem(.adaptive(minimum: 70))]) { ForEach(Companion.all, id: \.self) { c in Button { model.character = c } label: { VStack { Text(Companion.emoji(c)).font(.system(size: 25)); Text(c).font(.system(size: 9)) }.frame(maxWidth: .infinity).padding(7).background(model.character == c ? model.accent.opacity(0.25) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10)) }.buttonStyle(.plain).foregroundStyle(.white) } } }.font(.system(size: 10)) }
     private func systemTile(_ title: String, detail: String, icon: String, action: @escaping () -> Void = {}) -> some View { Button(action: action) { HStack(spacing: 12) { Image(systemName: icon).font(.system(size: 17)).foregroundStyle(model.accent).frame(width: 32); VStack(alignment: .leading, spacing: 3) { Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white); Text(detail).font(.system(size: 9)).foregroundStyle(.white.opacity(0.5)).lineLimit(2) }; Spacer(); Image(systemName: "arrow.up.right").foregroundStyle(.white.opacity(0.35)) }.padding(12).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14)) }.buttonStyle(.plain) }

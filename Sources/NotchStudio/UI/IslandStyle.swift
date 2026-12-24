@@ -42,14 +42,14 @@ struct IslandBackground: View {
                 if open, let artwork {
                     Image(nsImage: artwork).resizable().scaledToFill()
                         .frame(width: proxy.size.width, height: proxy.size.height)
-                        .blur(radius: 40).opacity(0.35)
+                        .blur(radius: 40).opacity(0.28)
                         .transition(.opacity)
                 }
                 let edge = min(1, notchHeight / max(1, proxy.size.height))
                 LinearGradient(stops: [.init(color: .black, location: 0),
                                        .init(color: .black, location: edge * 0.9),
-                                       .init(color: .black.opacity(0.28), location: min(1, edge + 0.45)),
-                                       .init(color: .black.opacity(0.18), location: 1)],
+                                       .init(color: .black.opacity(0.1), location: min(1, edge + 0.3)),
+                                       .init(color: .black.opacity(0.04), location: 1)],
                                startPoint: .top, endPoint: .bottom)
                 Color.black.opacity(open ? 0 : 1)
             }
@@ -58,7 +58,7 @@ struct IslandBackground: View {
 
     @ViewBuilder private var glass: some View {
         if #available(macOS 26.0, *) {
-            Color.clear.glassEffect(.regular.tint(.black.opacity(0.3)), in: shape)
+            Color.clear.glassEffect(.regular.tint(.black.opacity(0.1)), in: shape)
         } else {
             BehindWindowBlur()
         }
