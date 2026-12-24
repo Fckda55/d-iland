@@ -67,13 +67,15 @@ struct SettingsRootView: View {
     }
 
     @ViewBuilder private var motion: some View {
-        Section("Раскрытие") {
+        Section {
             Toggle("Раскрывать при наведении", isOn: $model.hoverEnabled)
             Picker("Стиль", selection: $model.motionStyle) { ForEach(MotionStyle.allCases) { Text($0.title).tag($0) } }
             slider("Длительность", $model.animationDuration, 0.3...0.8, 0.02, String(format: "%.2f с", model.animationDuration))
             slider("Задержка перед раскрытием", $model.openDelay, 0...0.6, 0.02, milliseconds(model.openDelay))
             slider("Задержка перед сворачиванием", $model.closeDelay, 0.1...1.2, 0.05, milliseconds(model.closeDelay))
             Toggle("Уменьшить движение", isOn: $model.reduceMotion)
+        } header: {
+            Text("Раскрытие")
         } footer: {
             Text("«Как в macOS» — пружина почти без отскока, как у системных панелей. Задержка перед раскрытием не даёт острову открываться, когда курсор просто проходит мимо.")
         }
@@ -81,11 +83,13 @@ struct SettingsRootView: View {
     }
 
     @ViewBuilder private var look: some View {
-        Section("Материал") {
+        Section {
             Picker("Фон панели", selection: $model.glassStyle) { ForEach(GlassStyle.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
             slider("Затемнение", $model.glassTint, 0...0.8, 0.05, "\(Int(model.glassTint * 100))%").disabled(model.glassStyle == .solid)
             Toggle("Подсветка цветами обложки", isOn: $model.artworkGlow).disabled(model.glassStyle == .solid)
             Toggle("Тень под панелью", isOn: $model.showShadow)
+        } header: {
+            Text("Материал")
         } footer: {
             Text("Настоящий Liquid Glass доступен на macOS 26 и новее; на более старых версиях используется размытие.")
         }
