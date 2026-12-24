@@ -9,14 +9,18 @@ struct IslandRootView: View {
 
     private var open: Bool { model.isExpanded }
     private var openSize: CGSize { geometry.expandedSize(bodyHeight: model.openBodyHeight, scale: model.islandScale) }
-    private var shape: NotchShape { NotchShape(ear: open ? 10 : 6, radius: open ? CGFloat(model.cornerRadius) : 11) }
+    private var shape: NotchShape { NotchShape(ear: open ? 10 : 6, radius: open ? CGFloat(model.cornerRadius) : (announcing ? 18 : 11)) }
     private var spring: Animation? {
         model.reduceMotion ? nil : model.motionStyle.animation(opening: open, duration: model.animationDuration)
+    }
+    private var announcing: Bool { model.announcing && !open && model.nowPlaying != nil }
+    private var closedSize: CGSize {
+        CGSize(width: geometry.compactSize.width, height: geometry.notchHeight + (announcing ? 28 : 0))
     }
     private var swell: Bool { model.isHovering && !open && !model.reduceMotion }
 
     var body: some View {
-        let size = open ? openSize : geometry.compactSize
+        let size = open ? openSize : closedSize
         ZStack(alignment: .top) {
             IslandBackground(open: open, shape: shape, notchHeight: geometry.notchHeight,
                              artwork: model.activeModule == .music && model.artworkGlow ? model.artwork : nil,
@@ -26,6 +30,14 @@ struct IslandRootView: View {
                 .opacity(open ? 0 : 1)
                 .blur(radius: open ? 8 : 0)
                 .allowsHitTesting(!open)
+            if announcing, let track = model.nowPlaying {
+                Text([track.title, track.artist].filter { !$0.isEmpty }.joined(separator: " — "))
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
+                    .padding(.horizontal, 22)
+                    .frame(width: closedSize.width, height: 24)
+                    .padding(.top, geometry.notchHeight)
+                    .transition(.modifier(active: Reveal(progress: 0), identity: Reveal(progress: 1)))
+            }
             if open {
                 expandedContent
                     .frame(width: openSize.width, height: openSize.height, alignment: .top)
@@ -41,6 +53,12 @@ struct IslandRootView: View {
         .animation(.spring(response: 0.32, dampingFraction: 0.72), value: swell)
         .animation(spring, value: open)
         .animation(spring, value: model.activeModule)
+        .animation(spring, value: model.musicPage)
+        .animation(model.reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.84), value: announcing)
+        .dropDestination(for: URL.self) { urls, _ in
+            model.addToShelf(urls)
+            return true
+        } isTargeted: { if $0 { model.revealShelf() } }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .focusEffectDisabled()
         .environment(\.colorScheme, .dark)
@@ -91,12 +109,16 @@ struct IslandRootView: View {
             .padding(.horizontal, 10)
             .frame(height: geometry.notchHeight)
 
-            tabBar
+            if !(model.activeModule == .music && model.musicPage == .cover) { tabBar.transition(.opacity) }
 
             if model.activeModule == .music {
-                if model.showFavorites { favoritesView } else { musicView }
+                if model.musicPage == .favorites { favoritesView.transition(.opacity) } else { musicView.transition(.opacity) }
             } else if model.activeModule == .ai {
                 aiView
+            } else if model.activeModule == .shelf {
+                ShelfView()
+            } else if model.activeModule == .mirror {
+                MirrorView()
             } else {
                 ScrollView { moduleBody.frame(maxWidth: .infinity, alignment: .leading) }.scrollIndicators(.never)
             }
@@ -139,8 +161,8 @@ struct IslandRootView: View {
         case .battery: batteryView
         case .clipboard: clipboardView
         case .calendar: systemTile("Календарь и встречи", detail: "События macOS Calendar", icon: "calendar", action: { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app")) })
-        case .shelf: systemTile("Загрузки", detail: "Открыть папку «Загрузки» в Finder", icon: "tray.and.arrow.down", action: { NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory()+"/Downloads")) })
-        case .mirror: systemTile("Камера-зеркало", detail: "Откройте Photo Booth для просмотра камеры", icon: "camera", action: { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Photo Booth.app")) })
+        case .shelf: EmptyView()
+        case .mirror: EmptyView()
         case .hud: volumeView
         case .screenshots: systemTile("Снимок экрана", detail: "Выберите область системным инструментом macOS", icon: "viewfinder", action: { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-i", "-c"]; try? p.run() })
         case .screenRecording: systemTile("Запись экрана", detail: "Открыть настройки разрешения (сама запись ещё не реализована)", icon: "record.circle", action: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) })
@@ -149,56 +171,69 @@ struct IslandRootView: View {
         case .menuBar: systemTile("Универсальный доступ", detail: "Открыть настройки разрешения (поиск по меню ещё не реализован)", icon: "menubar.rectangle", action: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!) })
         }
     }
+    private func timerChip(_ text: String) -> some View {
+        Text(text).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 10).frame(height: 24).background(.white.opacity(0.14), in: Capsule())
+    }
+
+    /// The player and the full cover are one layout, so the artwork grows instead of being swapped.
     private var musicView: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 12) {
-                ArtworkView(image: model.artwork, size: 52, radius: 12)
-                    .scaleEffect(model.nowPlaying?.playing == true ? 1 : 0.9)
-                    .animation(.spring(response: 0.4, dampingFraction: 0.6), value: model.nowPlaying?.playing)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.nowPlaying?.title ?? "Ничего не играет").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                    Text(model.nowPlaying?.artist ?? "Включите музыку в любом приложении").font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
-                    if !model.musicSource.isEmpty { Text(model.musicSource).font(.system(size: 9)).foregroundStyle(.white.opacity(0.4)).lineLimit(1) }
+        let track = model.nowPlaying
+        let playing = track?.playing == true
+        let cover = model.musicPage == .cover
+        let layout = cover ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        return VStack(spacing: 8) {
+            layout {
+                ArtworkView(image: model.artwork, size: cover ? 176 : 52, radius: cover ? 22 : 12)
+                    .shadow(color: .black.opacity(cover ? 0.4 : 0), radius: 14, y: 6)
+                    .scaleEffect(playing ? 1 : 0.92)
+                    .animation(.spring(response: 0.4, dampingFraction: 0.6), value: playing)
+                    .contentShape(Rectangle())
+                    .onTapGesture { if track != nil { model.musicPage = cover ? .player : .cover } }
+                    .help(cover ? "Свернуть обложку" : "Открыть обложку")
+                VStack(alignment: cover ? .center : .leading, spacing: 2) {
+                    Text(track?.title ?? "Ничего не играет").font(.system(size: cover ? 14 : 13, weight: .semibold)).foregroundStyle(.white)
+                    Text(track?.artist ?? "Включите музыку в любом приложении").font(.system(size: 11)).foregroundStyle(.white.opacity(0.65))
+                    if !cover && !model.musicSource.isEmpty { Text(model.musicSource).font(.system(size: 9)).foregroundStyle(.white.opacity(0.4)) }
                 }
-                .id(model.nowPlaying?.title)
-                .transition(.opacity)
-                Spacer(minLength: 0)
-                EqualizerBars(active: model.nowPlaying?.playing == true && !model.reduceMotion)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: cover ? .center : .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { model.openPlayer() }
+                .help(model.musicSource.isEmpty ? "" : "Открыть \(model.musicSource)")
+                if !cover { EqualizerBars(active: playing && !model.reduceMotion) }
             }
-            .animation(.easeInOut(duration: 0.25), value: model.nowPlaying?.title)
             TrackProgress()
             HStack(spacing: 0) {
                 Button { model.toggleFavorite() } label: {
                     Image(systemName: model.isFavorite ? "heart.fill" : "heart")
                         .contentTransition(.symbolEffect(.replace))
-                        .foregroundStyle(model.isFavorite ? .pink : .white.opacity(0.7))
+                        .foregroundStyle(model.isFavorite ? Color.pink : Color.white.opacity(0.7))
                         .font(.system(size: 14)).frame(width: 32, height: 30).contentShape(Rectangle())
-                }.help(model.isFavorite ? "Убрать из избранного" : "В избранное")
+                }.help(model.isFavorite ? "Убрать из избранного" : "В избранное").disabled(track == nil)
                 Spacer()
-                Button { model.media(.previous) } label: { Image(systemName: "backward.fill").font(.system(size: 15)).frame(width: 32, height: 30).contentShape(Rectangle()) }
-                Button { model.media(.toggle) } label: {
-                    Image(systemName: model.nowPlaying?.playing == true ? "pause.fill" : "play.fill")
-                        .contentTransition(.symbolEffect(.replace))
-                        .font(.system(size: 21)).frame(width: 36, height: 30).contentShape(Rectangle())
-                }
-                    .padding(.horizontal, 26)
-                Button { model.media(.next) } label: { Image(systemName: "forward.fill").font(.system(size: 15)).frame(width: 32, height: 30).contentShape(Rectangle()) }
+                HStack(spacing: 26) {
+                    Button { model.media(.previous) } label: { Image(systemName: "backward.fill").font(.system(size: 15)).frame(width: 32, height: 30).contentShape(Rectangle()) }
+                    Button { model.media(.toggle) } label: {
+                        Image(systemName: playing ? "pause.fill" : "play.fill")
+                            .contentTransition(.symbolEffect(.replace))
+                            .font(.system(size: 21)).frame(width: 36, height: 30).contentShape(Rectangle())
+                    }
+                    Button { model.media(.next) } label: { Image(systemName: "forward.fill").font(.system(size: 15)).frame(width: 32, height: 30).contentShape(Rectangle()) }
+                }.disabled(track == nil).opacity(track == nil ? 0.35 : 1)
                 Spacer()
-                Button { model.showFavorites = true } label: {
+                Button { model.musicPage = .favorites } label: {
                     Image(systemName: "music.note.list").font(.system(size: 14)).foregroundStyle(.white.opacity(0.7)).frame(width: 32, height: 30).contentShape(Rectangle())
-                }.help("Избранное").disabled(false).opacity(1)
+                }.help("Избранное")
             }
             .buttonStyle(BounceButtonStyle())
             .foregroundStyle(.white)
-            .disabled(model.nowPlaying == nil)
-            .opacity(model.nowPlaying == nil ? 0.35 : 1)
         }
     }
 
     private var favoritesView: some View {
         VStack(spacing: 8) {
             HStack {
-                Button { model.showFavorites = false } label: { Label("Плеер", systemImage: "chevron.left") }
+                Button { model.musicPage = .player } label: { Label("Плеер", systemImage: "chevron.left") }
                 Spacer()
                 Text("Избранное · \(model.favorites.count)").foregroundStyle(.white.opacity(0.6))
             }
@@ -287,12 +322,16 @@ struct IslandRootView: View {
                 .frame(height: 112).padding(8)
                 .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             HStack {
-                Text("Сохраняется само").foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                Label("Таймер, мин", systemImage: "timer").foregroundStyle(.white.opacity(0.5)).lineLimit(1)
                 Spacer()
-                Button { model.timerRunning ? model.stopTimer() : model.startTimer() } label: {
-                    Label(model.timerRunning ? "Стоп \(countdownText)" : "Таймер 5 мин", systemImage: "timer")
-                        .monospacedDigit().padding(.horizontal, 10).frame(height: 24).background(.white.opacity(0.14), in: Capsule())
-                }.buttonStyle(BounceButtonStyle()).foregroundStyle(.white)
+                if model.timerRunning {
+                    Button { model.stopTimer() } label: { timerChip("Стоп \(countdownText)") }.buttonStyle(BounceButtonStyle())
+                } else {
+                    ForEach([5, 15, 25, 60], id: \.self) { minutes in
+                        Button { model.startTimer(seconds: minutes * 60) } label: { timerChip("\(minutes)") }
+                            .buttonStyle(BounceButtonStyle()).help("Таймер на \(minutes) мин")
+                    }
+                }
             }.font(.system(size: 11))
         }
     }

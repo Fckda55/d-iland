@@ -25,9 +25,14 @@ enum Snapshotter {
             model.isExpanded = true
             model.activeModule = .music
             model.toggleFavorite()
-            model.showFavorites = true
+            model.musicPage = .favorites
             await save(island, directory, "expanded-favorites")
-            model.showFavorites = false
+            model.musicPage = .cover
+            await save(island, directory, "expanded-cover")
+            model.musicPage = .player
+            model.shelf = [URL(fileURLWithPath: "/System/Applications/Music.app"), URL(fileURLWithPath: "/System/Applications/Notes.app")]
+            model.activeModule = .shelf
+            await save(island, directory, "expanded-shelf")
             for (module, name) in [(IslandModule.music, "music"), (.weather, "weather"), (.notes, "notes"), (.clipboard, "clipboard")] {
                 model.activeModule = module
                 await save(island, directory, "expanded-\(name)")

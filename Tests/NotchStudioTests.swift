@@ -110,6 +110,23 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(third.notes, "keep")
     }
 
+    func testShelfKeepsOnlyExistingFilesAndNewTrackIsAnnounced() {
+        let defaults = freshDefaults()
+        let model = AppModel(defaults: defaults)
+        let real = URL(fileURLWithPath: "/usr/bin/perl")
+        model.addToShelf([real, real, URL(fileURLWithPath: "/no/such/file"), URL(string: "https://example.com")!])
+        XCTAssertEqual(model.activeModule, .shelf)
+        XCTAssertEqual(AppModel(defaults: defaults).shelf, [real])
+        model.isExpanded = false
+        model.show(NowPlaying(state: ["title": "A", "playing": true]))
+        XCTAssertTrue(model.announcing)
+        model.activeModule = .music
+        model.musicPage = .cover
+        XCTAssertLessThanOrEqual(model.openBodyHeight, NotchGeometry.maxBodyHeight)
+        model.activeModule = .weather
+        XCTAssertEqual(model.musicPage, .player)
+    }
+
     func testFavoritesToggleAndSurviveRestart() throws {
         let defaults = freshDefaults()
         let model = AppModel(defaults: defaults)

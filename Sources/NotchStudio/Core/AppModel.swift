@@ -42,11 +42,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var favorites: [FavoriteTrack] {
         didSet { defaults.set(try? JSONEncoder().encode(favorites), forKey: "favorites") }
     }
-    @Published var showFavorites = false
+    @Published var musicPage: MusicPage = .player
+    /// A new track briefly shows its name under the closed island.
+    @Published private(set) var announcing = false
+    @Published var announceTracks: Bool { didSet { defaults.set(announceTracks, forKey: "announceTracks") } }
+    @Published var shelf: [URL] { didSet { defaults.set(shelf.map(\.path), forKey: "shelf") } }
+    private var announcement: Task<Void, Never>?
     @Published var activeModule: IslandModule {
         didSet {
             defaults.set(activeModule.rawValue, forKey: "activeModule")
-            if activeModule != oldValue { showFavorites = false }
+            if activeModule != oldValue { musicPage = .player }
         }
     }
 
@@ -69,7 +74,7 @@ final class AppModel: ObservableObject {
     /// Opened from the menu or settings: stay open until the pointer has visited the island.
     var openedManually = false
 
-    static let defaultModules: Set<IslandModule> = [.music, .weather, .clipboard, .notes, .ai]
+    static let defaultModules: Set<IslandModule> = [.music, .weather, .shelf, .clipboard, .notes, .ai]
     static let defaultAccent = Color(red: 0.28, green: 0.72, blue: 1)
     private var adapter: MediaAdapter?
     private var countdown: Timer?
@@ -77,7 +82,36 @@ final class AppModel: ObservableObject {
     private var pasteboardChange = 0
 
     /// Height of the open island for the current tab.
-    var openBodyHeight: CGFloat { activeModule == .music && showFavorites ? 284 : activeModule.bodyHeight }
+    var openBodyHeight: CGFloat {
+        guard activeModule == .music else { return activeModule.bodyHeight }
+        switch musicPage { case .player: return activeModule.bodyHeight; case .favorites: return 284; case .cover: return 316 }
+    }
+
+    func addToShelf(_ urls: [URL]) {
+        shelf += urls.filter { $0.isFileURL && !shelf.contains($0) }
+        revealShelf()
+    }
+
+    func revealShelf() {
+        enabledModules.insert(.shelf)
+        activeModule = .shelf
+        isExpanded = true
+    }
+
+    /// Brings the app or browser that is playing to the front.
+    func openPlayer() {
+        guard let id = nowPlaying?.bundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    private func announce() {
+        announcement?.cancel()
+        announcing = true
+        announcement = Task {
+            try? await Task.sleep(nanoseconds: 2_800_000_000)
+            if !Task.isCancelled { announcing = false }
+        }
+    }
 
     var isFavorite: Bool { nowPlaying.map { item in favorites.contains { $0.matches(item) } } ?? false }
 
@@ -125,6 +159,8 @@ final class AppModel: ObservableObject {
         character = d.string(forKey: "character") ?? "Eyes"
         aiProvider = Self.option(d, "aiProvider", .chatGPT)
         notes = d.string(forKey: "notes") ?? ""
+        announceTracks = Self.flag(d, "announceTracks", true)
+        shelf = (d.stringArray(forKey: "shelf") ?? []).filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
         favorites = d.data(forKey: "favorites").flatMap { try? JSONDecoder().decode([FavoriteTrack].self, from: $0) } ?? []
         let remembered = Self.flag(d, "rememberTab", true) ? d.string(forKey: "activeModule").flatMap(IslandModule.init(stored:)) : nil
         activeModule = remembered ?? .music
@@ -144,7 +180,7 @@ final class AppModel: ObservableObject {
         accent = Self.defaultAccent; appearance = .dark; moduleOrder = IslandModule.allCases; enabledModules = Self.defaultModules
         hoverEnabled = true; reduceMotion = false; islandScale = 1; animationDuration = 0.5; openDelay = 0.12; closeDelay = 0.35
         motionStyle = .mac; glassStyle = .liquid; glassTint = 0.1; cornerRadius = 30; showShadow = true; artworkGlow = true
-        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; showInFullScreen = false; character = "Eyes"; aiProvider = .chatGPT
+        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; announceTracks = true; showInFullScreen = false; character = "Eyes"; aiProvider = .chatGPT
     }
 
     func move(_ module: IslandModule, by offset: Int) {
@@ -292,6 +328,7 @@ final class AppModel: ObservableObject {
     func show(_ item: NowPlaying?) {
         if item?.artwork != nowPlaying?.artwork { artwork = item?.artwork.flatMap(NSImage.init(data:)) }
         if item?.bundleID != nowPlaying?.bundleID { musicSource = item.map { Self.appName($0.bundleID) } ?? "" }
+        if let item, item.playing, item.title != nowPlaying?.title, announceTracks, !isExpanded { announce() }
         if item != nowPlaying { nowPlaying = item }
     }
 
@@ -373,6 +410,8 @@ final class AppModel: ObservableObject {
         if let url = URL(string: "x-apple.systempreferences:\(pane)") { NSWorkspace.shared.open(url) }
     }
 }
+
+enum MusicPage { case player, cover, favorites }
 
 struct FavoriteTrack: Codable, Identifiable, Equatable {
     var id = UUID()
@@ -458,6 +497,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
     var bodyHeight: CGFloat {
         switch self {
         case .music: 184; case .weather: 228; case .ai: 330; case .characters: 280
+        case .shelf: 206; case .mirror: 260
         case .notes, .clipboard, .connectivity: 236
         default: 134
         }

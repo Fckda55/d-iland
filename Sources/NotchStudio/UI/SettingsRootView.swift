@@ -105,6 +105,7 @@ struct SettingsRootView: View {
         Section {
             Picker("Слева от выреза", selection: $model.leftWing) { ForEach(LeftWing.allCases) { Text($0.title).tag($0) } }
             Picker("Справа от выреза", selection: $model.rightWing) { ForEach(RightWing.allCases) { Text($0.title).tag($0) } }
+            Toggle("Показывать название нового трека", isOn: $model.announceTracks)
         } header: { Text("Закрытый остров") }
         Section("Персонаж") {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
@@ -150,6 +151,7 @@ struct SettingsRootView: View {
     @ViewBuilder private var permissions: some View {
         Section {
             permission("Автоматизация", "Запасной способ управления Apple Music и Spotify", "com.apple.preference.security?Privacy_Automation")
+            permission("Камера", "Зеркало; работает только пока открыта его вкладка", "com.apple.preference.security?Privacy_Camera")
             permission("Запись экрана", "Снимок области экрана", "com.apple.preference.security?Privacy_ScreenCapture")
         } footer: {
             Text("macOS спрашивает разрешение только когда функция впервые нужна.")
