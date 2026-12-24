@@ -11,6 +11,8 @@ struct NowPlaying: Equatable {
     var measuredAt: Date
     var rate: Double
     var artwork: Data?
+    /// Command identifiers the player says it accepts right now.
+    var commands: Set<Int>
 
     func position(at date: Date) -> Double {
         let value = playing ? elapsed + max(0, date.timeIntervalSince(measuredAt)) * rate : elapsed
@@ -30,6 +32,8 @@ struct NowPlaying: Equatable {
         let reported = number("playbackRate") ?? 1
         rate = reported > 0 ? reported : 1
         artwork = (state["artworkData"] as? String).flatMap { Data(base64Encoded: $0, options: .ignoreUnknownCharacters) }
+        let listed = state["supportedCommands"] as? [[String: Any]] ?? []
+        commands = Set(listed.compactMap { entry in entry["enabled"] as? Bool == false ? nil : (entry["id"] as? NSNumber)?.intValue })
     }
 
     /// Applies one line of the adapter stream: full payloads replace the state, diffs patch it and null removes a key.
@@ -42,11 +46,20 @@ struct NowPlaying: Equatable {
     }
 }
 
-enum MediaAction: Int {
-    // MediaRemote command identifiers.
-    case toggle = 2, next = 4, previous = 5
+enum MediaAction {
+    case toggle, next, previous
     var appleScript: String {
         switch self { case .toggle: "playpause"; case .next: "next track"; case .previous: "previous track" }
+    }
+}
+
+/// MediaRemote command identifiers.
+enum MediaCommand {
+    static let play = 0, pause = 1, togglePlayPause = 2, nextTrack = 4, previousTrack = 5, like = 0x6A
+
+    /// Browsers often list only Play and Pause, so toggling is sent as whichever one applies.
+    static func toggle(for item: NowPlaying) -> Int {
+        item.commands.contains(togglePlayPause) ? togglePlayPause : (item.playing ? pause : play)
     }
 }
 
@@ -95,7 +108,8 @@ final class MediaAdapter {
         process = nil
     }
 
-    func send(_ action: MediaAction) { try? makeProcess(["send", String(action.rawValue)]).run() }
+    /// Forced: players such as SoundCloud in Safari accept Next and Previous without listing them.
+    func send(_ command: Int) { try? makeProcess(["send", "--force", String(command)]).run() }
     func seek(to seconds: Double) { try? makeProcess(["seek", String(Int(max(0, seconds) * 1_000_000))]).run() }
 
     private func makeProcess(_ arguments: [String]) -> Process {

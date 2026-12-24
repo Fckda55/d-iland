@@ -33,6 +33,18 @@ final class NotchGeometryTests: XCTestCase {
 }
 
 final class NowPlayingTests: XCTestCase {
+    func testBrowserPlayersGetPlainPlayAndPause() throws {
+        let safari = try XCTUnwrap(NowPlaying(state: ["title": "Track", "playing": true, "bundleIdentifier": "com.apple.WebKit.GPU",
+            "supportedCommands": [["id": 0, "enabled": true], ["id": 1, "enabled": true], ["id": 17, "enabled": true], ["id": 106, "enabled": false]]]))
+        XCTAssertEqual(safari.commands, [0, 1, 17])
+        XCTAssertEqual(MediaCommand.toggle(for: safari), MediaCommand.pause)
+        var paused = safari; paused.playing = false
+        XCTAssertEqual(MediaCommand.toggle(for: paused), MediaCommand.play)
+        let music = try XCTUnwrap(NowPlaying(state: ["title": "Track", "playing": true, "bundleIdentifier": "com.apple.Music",
+            "supportedCommands": [["id": 2], ["id": 4]]]))
+        XCTAssertEqual(MediaCommand.toggle(for: music), MediaCommand.togglePlayPause)
+    }
+
     func testStreamDiffsAreMerged() throws {
         var state: [String: Any] = [:]
         let full = #"{"type":"data","diff":false,"payload":{"title":"Song","artist":"Band","playing":true,"bundleIdentifier":"com.apple.WebKit.GPU","parentApplicationBundleIdentifier":"com.apple.Safari","durationMicros":200000000,"elapsedTimeMicros":10000000,"timestampEpochMicros":1000000000,"playbackRate":1,"artworkData":"aGk="}}"#
@@ -96,6 +108,21 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(third.motionStyle, .mac)
         XCTAssertEqual(third.moduleOrder, IslandModule.allCases)
         XCTAssertEqual(third.notes, "keep")
+    }
+
+    func testFavoritesToggleAndSurviveRestart() throws {
+        let defaults = freshDefaults()
+        let model = AppModel(defaults: defaults)
+        model.show(NowPlaying(state: ["title": "need no one", "artist": "love4you", "playing": true, "bundleIdentifier": "com.apple.Safari"]))
+        XCTAssertFalse(model.isFavorite)
+        model.toggleFavorite()
+        XCTAssertTrue(model.isFavorite)
+        let again = AppModel(defaults: defaults)
+        let saved = try XCTUnwrap(again.favorites.first)
+        XCTAssertEqual(saved.title, "need no one")
+        XCTAssertEqual(saved.searchURL("https://soundcloud.com/search")?.absoluteString, "https://soundcloud.com/search?q=love4you%20need%20no%20one")
+        model.toggleFavorite()
+        XCTAssertTrue(model.favorites.isEmpty)
     }
 
     func testOldAIModuleNameStillEnablesTheTab() {

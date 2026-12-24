@@ -39,6 +39,10 @@ final class AppModel: ObservableObject {
     @Published var character: String { didSet { defaults.set(character, forKey: "character") } }
     @Published var aiProvider: AIProvider { didSet { defaults.set(aiProvider.rawValue, forKey: "aiProvider") } }
     @Published var notes: String { didSet { saveNotes() } }
+    @Published private(set) var favorites: [FavoriteTrack] {
+        didSet { defaults.set(try? JSONEncoder().encode(favorites), forKey: "favorites") }
+    }
+    @Published var showFavorites = false
     @Published var activeModule: IslandModule { didSet { defaults.set(activeModule.rawValue, forKey: "activeModule") } }
 
     // MARK: Live state
@@ -66,6 +70,25 @@ final class AppModel: ObservableObject {
     private var countdown: Timer?
     private var pollers: [Timer] = []
     private var pasteboardChange = 0
+
+    /// Height of the open island for the current tab.
+    var openBodyHeight: CGFloat { activeModule == .music && showFavorites ? 284 : activeModule.bodyHeight }
+
+    var isFavorite: Bool { nowPlaying.map { item in favorites.contains { $0.matches(item) } } ?? false }
+
+    /// Saves the current track to the island's own playlist, or removes it.
+    /// Players that support liking (such as Apple Music) also get the like.
+    func toggleFavorite() {
+        guard let item = nowPlaying else { return }
+        if let index = favorites.firstIndex(where: { $0.matches(item) }) {
+            favorites.remove(at: index)
+            return
+        }
+        favorites.insert(FavoriteTrack(item, source: musicSource, artwork: artwork), at: 0)
+        if item.commands.contains(MediaCommand.like) { adapter?.send(MediaCommand.like) }
+    }
+
+    func removeFavorite(_ track: FavoriteTrack) { favorites.removeAll { $0.id == track.id } }
 
     var visibleModules: [IslandModule] { moduleOrder.filter(enabledModules.contains) }
 
@@ -97,6 +120,7 @@ final class AppModel: ObservableObject {
         character = d.string(forKey: "character") ?? "Eyes"
         aiProvider = Self.option(d, "aiProvider", .chatGPT)
         notes = d.string(forKey: "notes") ?? ""
+        favorites = d.data(forKey: "favorites").flatMap { try? JSONDecoder().decode([FavoriteTrack].self, from: $0) } ?? []
         let remembered = Self.flag(d, "rememberTab", true) ? d.string(forKey: "activeModule").flatMap(IslandModule.init(stored:)) : nil
         activeModule = remembered ?? .music
         if !enabledModules.contains(activeModule), let first = visibleModules.first { activeModule = first }
@@ -279,7 +303,21 @@ final class AppModel: ObservableObject {
     }
 
     func media(_ action: MediaAction) {
-        if let adapter { adapter.send(action); return }
+        if let adapter, let item = nowPlaying {
+            switch action {
+            case .toggle:
+                adapter.send(MediaCommand.toggle(for: item))
+                // Show the new state at once; the player confirms it a moment later.
+                var updated = item
+                updated.elapsed = item.position(at: Date())
+                updated.measuredAt = Date()
+                updated.playing.toggle()
+                nowPlaying = updated
+            case .next: adapter.send(MediaCommand.nextTrack)
+            case .previous: adapter.send(MediaCommand.previousTrack)
+            }
+            return
+        }
         guard let id = nowPlaying?.bundleID else { return }
         appleScript("tell application \"\(id == "com.spotify.client" ? "Spotify" : "Music")\" to \(action.appleScript)")
         Task { try? await Task.sleep(nanoseconds: 350_000_000); refreshMusicWithAppleScript() }
@@ -328,6 +366,39 @@ final class AppModel: ObservableObject {
     func saveNotes() { defaults.set(notes, forKey: "notes") }
     func openSystemSettings(_ pane: String) {
         if let url = URL(string: "x-apple.systempreferences:\(pane)") { NSWorkspace.shared.open(url) }
+    }
+}
+
+struct FavoriteTrack: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var title: String
+    var artist: String
+    var source: String
+    var added = Date()
+    var thumbnail: Data?
+
+    init(_ item: NowPlaying, source: String, artwork: NSImage?) {
+        title = item.title
+        artist = item.artist
+        self.source = source
+        thumbnail = artwork.flatMap(Self.thumbnail)
+    }
+
+    func matches(_ item: NowPlaying) -> Bool { item.title == title && item.artist == artist }
+
+    var query: String { [artist, title].filter { !$0.isEmpty }.joined(separator: " ") }
+
+    func searchURL(_ site: String) -> URL? {
+        var parts = URLComponents(string: site)
+        parts?.queryItems = [URLQueryItem(name: site.contains("youtube") ? "search_query" : "q", value: query)]
+        return parts?.url
+    }
+
+    private static func thumbnail(_ image: NSImage) -> Data? {
+        let size = NSSize(width: 96, height: 96)
+        let small = NSImage(size: size, flipped: false) { rect in image.draw(in: rect); return true }
+        guard let tiff = small.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+        return bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8])
     }
 }
 

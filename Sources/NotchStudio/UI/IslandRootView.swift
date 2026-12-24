@@ -8,7 +8,7 @@ struct IslandRootView: View {
     @Namespace private var tabs
 
     private var open: Bool { model.isExpanded }
-    private var openSize: CGSize { geometry.expandedSize(bodyHeight: model.activeModule.bodyHeight, scale: model.islandScale) }
+    private var openSize: CGSize { geometry.expandedSize(bodyHeight: model.openBodyHeight, scale: model.islandScale) }
     private var shape: NotchShape { NotchShape(ear: open ? 10 : 6, radius: open ? CGFloat(model.cornerRadius) : 11) }
     private var spring: Animation? {
         model.reduceMotion ? nil : model.motionStyle.animation(opening: open, duration: model.animationDuration)
@@ -94,7 +94,7 @@ struct IslandRootView: View {
             tabBar
 
             if model.activeModule == .music {
-                musicView
+                if model.showFavorites { favoritesView } else { musicView }
             } else if model.activeModule == .ai {
                 aiView
             } else {
@@ -167,14 +167,26 @@ struct IslandRootView: View {
             }
             .animation(.easeInOut(duration: 0.25), value: model.nowPlaying?.title)
             TrackProgress()
-            HStack(spacing: 30) {
+            HStack(spacing: 0) {
+                Button { model.toggleFavorite() } label: {
+                    Image(systemName: model.isFavorite ? "heart.fill" : "heart")
+                        .contentTransition(.symbolEffect(.replace))
+                        .foregroundStyle(model.isFavorite ? .pink : .white.opacity(0.7))
+                        .font(.system(size: 14)).frame(width: 32, height: 30).contentShape(Rectangle())
+                }.help(model.isFavorite ? "Убрать из избранного" : "В избранное")
+                Spacer()
                 Button { model.media(.previous) } label: { Image(systemName: "backward.fill").font(.system(size: 15)).frame(width: 32, height: 30).contentShape(Rectangle()) }
                 Button { model.media(.toggle) } label: {
                     Image(systemName: model.nowPlaying?.playing == true ? "pause.fill" : "play.fill")
                         .contentTransition(.symbolEffect(.replace))
                         .font(.system(size: 21)).frame(width: 36, height: 30).contentShape(Rectangle())
                 }
+                    .padding(.horizontal, 26)
                 Button { model.media(.next) } label: { Image(systemName: "forward.fill").font(.system(size: 15)).frame(width: 32, height: 30).contentShape(Rectangle()) }
+                Spacer()
+                Button { model.showFavorites = true } label: {
+                    Image(systemName: "music.note.list").font(.system(size: 14)).foregroundStyle(.white.opacity(0.7)).frame(width: 32, height: 30).contentShape(Rectangle())
+                }.help("Избранное").disabled(false).opacity(1)
             }
             .buttonStyle(BounceButtonStyle())
             .foregroundStyle(.white)
@@ -182,6 +194,56 @@ struct IslandRootView: View {
             .opacity(model.nowPlaying == nil ? 0.35 : 1)
         }
     }
+
+    private var favoritesView: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Button { model.showFavorites = false } label: { Label("Плеер", systemImage: "chevron.left") }
+                Spacer()
+                Text("Избранное · \(model.favorites.count)").foregroundStyle(.white.opacity(0.6))
+            }
+            .font(.system(size: 11, weight: .medium)).buttonStyle(BounceButtonStyle()).foregroundStyle(.white)
+            if model.favorites.isEmpty {
+                Text("Нажмите ♥ в плеере, чтобы сохранить трек сюда").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 4) { ForEach(model.favorites) { favoriteRow($0) } }
+                }.scrollIndicators(.never)
+            }
+        }
+    }
+
+    private func favoriteRow(_ track: FavoriteTrack) -> some View {
+        HStack(spacing: 9) {
+            ArtworkView(image: track.thumbnail.flatMap(NSImage.init(data:)), size: 32, radius: 7)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(track.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                Text([track.artist, track.source].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 9)).foregroundStyle(.white.opacity(0.5))
+            }.lineLimit(1)
+            Spacer(minLength: 0)
+            Menu {
+                favoriteActions(track)
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(.white.opacity(0.7)).frame(width: 26, height: 26)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        }
+        .padding(.horizontal, 6).padding(.vertical, 4)
+        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contextMenu { favoriteActions(track) }
+    }
+
+    @ViewBuilder private func favoriteActions(_ track: FavoriteTrack) -> some View {
+        Button("Найти на SoundCloud") { open(track.searchURL("https://soundcloud.com/search")) }
+        Button("Найти на YouTube") { open(track.searchURL("https://www.youtube.com/results")) }
+        Button("Найти в Яндекс Музыке") { open(track.searchURL("https://music.yandex.ru/search")) }
+        Button("Скопировать название") { model.copyClipboard(track.query) }
+        Divider()
+        Button("Удалить из избранного", role: .destructive) { model.removeFavorite(track) }
+    }
+
+    private func open(_ url: URL?) { if let url { NSWorkspace.shared.open(url) } }
     private var weatherView: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let w = model.weather {

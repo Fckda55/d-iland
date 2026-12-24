@@ -93,7 +93,7 @@ final class IslandWindowController {
         let model = AppModel.shared
         guard let panel, let geometry else { return }
         let inside = geometry.isHovering(NSEvent.mouseLocation, expanded: model.isExpanded,
-                                         bodyHeight: model.activeModule.bodyHeight, scale: model.islandScale)
+                                         bodyHeight: model.openBodyHeight, scale: model.islandScale)
         // The window is larger than the visible island, so let clicks through everywhere else.
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         if inside { model.openedManually = false }
