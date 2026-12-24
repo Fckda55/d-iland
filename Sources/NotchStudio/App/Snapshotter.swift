@@ -46,7 +46,7 @@ enum Snapshotter {
     }
 
     @discardableResult
-    private static func window<V: View>(_ view: V, frame: CGRect) -> NSWindow {
+    static func window<V: View>(_ view: V, frame: CGRect) -> NSWindow {
         let panel = IslandPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []

@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Snapshotter.run(directory: URL(fileURLWithPath: arguments[index + 1]))
             return
         }
+        if ProcessInfo.processInfo.environment["PROBE"] != nil { Probe.run(); return }
         AppModel.shared.startMonitoring()
         islandController = IslandWindowController()
         islandController?.show()

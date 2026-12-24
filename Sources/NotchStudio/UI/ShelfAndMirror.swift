@@ -16,9 +16,13 @@ struct ShelfView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(spacing: 8) {
-                ScrollView(.horizontal) {
+                if Probe.on("noscroll") {
                     HStack(spacing: 8) { ForEach(model.shelf, id: \.self) { tile($0) } }
-                }.scrollIndicators(.never)
+                } else {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) { ForEach(model.shelf, id: \.self) { tile($0) } }
+                    }.scrollIndicators(.never)
+                }
                 HStack(spacing: 8) {
                     action("AirDrop", "dot.radiowaves.left.and.right") {
                         NSSharingService(named: .sendViaAirDrop)?.perform(withItems: model.shelf)
@@ -29,7 +33,20 @@ struct ShelfView: View {
         }
     }
 
-    private func tile(_ url: URL) -> some View {
+    @ViewBuilder private func tile(_ url: URL) -> some View {
+        if Probe.on("plain") { Text("x").frame(width: 78, height: 88) }
+        else if Probe.on("nodrag") { base(url).onTapGesture {}.contextMenu { Button("a") {} }.help("x") }
+        else if Probe.on("nomenu") { base(url).onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() } }
+        else if Probe.on("noicon") { Text(url.lastPathComponent).font(.system(size: 9)).lineLimit(2).frame(width: 78, height: 88).onDrag { NSItemProvider() } }
+        else { full(url) }
+    }
+    private func base(_ url: URL) -> some View {
+        VStack(spacing: 5) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().scaledToFit().frame(width: 46, height: 46)
+            Text(url.lastPathComponent).font(.system(size: 9)).lineLimit(2).multilineTextAlignment(.center)
+        }.frame(width: 78, height: 88)
+    }
+    private func full(_ url: URL) -> some View {
         VStack(spacing: 5) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().scaledToFit().frame(width: 46, height: 46)
             Text(url.lastPathComponent).font(.system(size: 9)).foregroundStyle(.white.opacity(0.8)).lineLimit(2).multilineTextAlignment(.center)
