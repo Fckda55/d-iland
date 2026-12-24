@@ -98,12 +98,50 @@ struct IslandRootView: View {
         }
     }
     private var musicView: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) { RoundedRectangle(cornerRadius: 13).fill(LinearGradient(colors: [model.accent.opacity(0.8), .purple.opacity(0.6), .black], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 62, height: 62).overlay(Image(systemName: "music.note").font(.system(size: 28)).foregroundStyle(.white)); VStack(alignment: .leading, spacing: 4) { Text(model.musicTitle).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(2); Text(model.musicArtist).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1); Text(model.musicSource.isEmpty ? "Apple Music / Spotify" : model.musicSource).font(.system(size: 9)).foregroundStyle(model.accent) } }
-            HStack { Button { model.mediaCommand("previous track") } label: { Image(systemName: "backward.fill") }; Spacer(); Button { model.mediaCommand(model.musicPlaying ? "pause" : "play") } label: { Image(systemName: model.musicPlaying ? "pause.fill" : "play.fill").font(.system(size: 17)).padding(12).background(model.accent, in: Circle()).foregroundStyle(.black) }; Spacer(); Button { model.mediaCommand("next track") } label: { Image(systemName: "forward.fill") } }.buttonStyle(.plain).foregroundStyle(.white)
-            HStack { Image(systemName: "speaker.fill").foregroundStyle(.white.opacity(0.5)); Slider(value: $model.systemVolume, in: 0...100, onEditingChanged: { _ in model.setSystemVolume(model.systemVolume) }); Image(systemName: "speaker.wave.3.fill").foregroundStyle(.white.opacity(0.5)) }.font(.system(size: 10))
-            Button("Обновить информацию о треке") { model.refreshMusic() }.font(.system(size: 10)).foregroundStyle(model.accent).buttonStyle(.plain)
-        }.padding(11).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 17))
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(LinearGradient(colors: [model.accent.opacity(0.8), .purple.opacity(0.55), .black], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 54, height: 54)
+                    .overlay(Image(systemName: "music.note").font(.system(size: 23)).foregroundStyle(.white))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(model.musicTitle).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(2)
+                    Text(model.musicArtist).font(.system(size: 10)).foregroundStyle(.white.opacity(0.58)).lineLimit(1)
+                    Text(model.musicSource.isEmpty ? "Apple Music / Spotify" : model.musicSource).font(.system(size: 8, weight: .medium)).foregroundStyle(model.accent)
+                }
+                Spacer(minLength: 0)
+            }
+            HStack {
+                Button { model.mediaCommand("previous track") } label: { Image(systemName: "backward.fill").font(.system(size: 13)) }
+                Spacer()
+                Button { model.mediaCommand(model.musicPlaying ? "pause" : "play") } label: {
+                    Image(systemName: model.musicPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 34, height: 34)
+                        .background(model.accent, in: Circle())
+                        .foregroundStyle(.black)
+                }
+                Spacer()
+                Button { model.mediaCommand("next track") } label: { Image(systemName: "forward.fill").font(.system(size: 13)) }
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white.opacity(0.9))
+            HStack(spacing: 7) {
+                Image(systemName: "speaker.fill").foregroundStyle(.white.opacity(0.48))
+                Slider(value: $model.systemVolume, in: 0...100, onEditingChanged: { _ in model.setSystemVolume(model.systemVolume) })
+                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.white.opacity(0.48))
+            }
+            .font(.system(size: 9))
+            Button("Обновить информацию о треке") { model.refreshMusic() }
+                .font(.system(size: 9))
+                .foregroundStyle(model.accent)
+                .buttonStyle(.plain)
+        }
+        .padding(10)
+        .frame(maxWidth: 306)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 0.7))
+        .frame(maxWidth: .infinity, alignment: .center)
     }
     private var weatherView: some View {
         VStack(alignment: .leading, spacing: 12) {
