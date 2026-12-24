@@ -2,9 +2,9 @@ import AppKit
 
 /// Pure geometry of the island, kept free of live NSScreen state so it can be tested.
 struct NotchGeometry: Equatable {
-    static let wingWidth: CGFloat = 64
-    static let expandedWidth: CGFloat = 460
-    static let expandedBodyHeight: CGFloat = 420
+    static let wingWidth: CGFloat = 56
+    static let expandedWidth: CGFloat = 392
+    static let expandedBodyHeight: CGFloat = 350
 
     let screenFrame: CGRect
     let notchWidth: CGFloat
@@ -38,8 +38,9 @@ struct NotchGeometry: Equatable {
     var compactSize: CGSize { CGSize(width: notchWidth + Self.wingWidth * 2, height: notchHeight) }
     var expandedSize: CGSize { CGSize(width: Self.expandedWidth, height: notchHeight + Self.expandedBodyHeight) }
 
-    func frame(expanded: Bool) -> CGRect {
-        let size = expanded ? expandedSize : compactSize
+    func frame(expanded: Bool, scale: Double = 1.0) -> CGRect {
+        let baseSize = expanded ? expandedSize : compactSize
+        let size = expanded ? CGSize(width: baseSize.width * scale, height: notchHeight + (baseSize.height - notchHeight) * scale) : baseSize
         return CGRect(x: centerX - size.width / 2, y: screenFrame.maxY - size.height, width: size.width, height: size.height)
     }
 
