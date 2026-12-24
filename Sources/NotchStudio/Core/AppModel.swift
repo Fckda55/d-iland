@@ -88,7 +88,9 @@ final class AppModel: ObservableObject {
     }
 
     func addToShelf(_ urls: [URL]) {
-        shelf += urls.filter { $0.isFileURL && !shelf.contains($0) }
+        var updated = shelf
+        for url in urls where url.isFileURL && !updated.contains(url) { updated.append(url) }
+        shelf = updated
         revealShelf()
     }
 

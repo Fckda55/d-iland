@@ -60,7 +60,14 @@ final class IslandWindowController {
         model.$isExpanded.removeDuplicates().dropFirst().receive(on: RunLoop.main)
             .sink { [weak self] expanded in
                 if expanded && AppModel.shared.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
-                else { self?.panel?.makeFirstResponder(nil) }
+                else {
+                    self?.panel?.makeFirstResponder(nil)
+                    // Next time start from the player, once the closing animation is over.
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        if !AppModel.shared.isExpanded { AppModel.shared.musicPage = .player }
+                    }
+                }
             }.store(in: &subscriptions)
         model.$islandScale.removeDuplicates().dropFirst().receive(on: RunLoop.main)
             .sink { [weak self] scale in
