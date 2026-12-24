@@ -155,7 +155,7 @@ final class AppModel: ObservableObject {
         leftWing = Self.option(d, "leftWing", .auto)
         rightWing = Self.option(d, "rightWing", .auto)
         rememberTab = Self.flag(d, "rememberTab", true)
-        showInFullScreen = Self.flag(d, "fullScreen", false)
+        showInFullScreen = Self.flag(d, "fullScreen", true)
         character = d.string(forKey: "character") ?? "Eyes"
         aiProvider = Self.option(d, "aiProvider", .chatGPT)
         notes = d.string(forKey: "notes") ?? ""
@@ -180,7 +180,7 @@ final class AppModel: ObservableObject {
         accent = Self.defaultAccent; appearance = .dark; moduleOrder = IslandModule.allCases; enabledModules = Self.defaultModules
         hoverEnabled = true; reduceMotion = false; islandScale = 1; animationDuration = 0.5; openDelay = 0.12; closeDelay = 0.35
         motionStyle = .mac; glassStyle = .liquid; glassTint = 0.1; cornerRadius = 30; showShadow = true; artworkGlow = true
-        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; announceTracks = true; showInFullScreen = false; character = "Eyes"; aiProvider = .chatGPT
+        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; announceTracks = true; showInFullScreen = true; character = "Eyes"; aiProvider = .chatGPT
     }
 
     func move(_ module: IslandModule, by offset: Int) {

@@ -43,7 +43,8 @@ final class IslandWindowController {
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
-        p.level = .statusBar
+        // Above the menu bar that slides in over full-screen windows.
+        p.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         p.hidesOnDeactivate = false
         p.isMovable = false
         p.isReleasedWhenClosed = false
@@ -86,7 +87,7 @@ final class IslandWindowController {
     }
 
     private func applyFullScreenBehavior(to panel: NSPanel, show: Bool) {
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, show ? .fullScreenAuxiliary : .fullScreenNone]
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, show ? .fullScreenAuxiliary : .fullScreenNone]
     }
 
     private func updateHoverState() {
