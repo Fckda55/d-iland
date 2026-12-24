@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Combine
+import QuartzCore
 
 /// Borderless panels refuse keyboard focus and are pushed below the menu bar by default.
 final class IslandPanel: NSPanel {
@@ -57,6 +58,9 @@ final class IslandWindowController {
 
         model.$isExpanded.removeDuplicates().receive(on: RunLoop.main)
             .sink { [weak self] in self?.resize(expanded: $0) }.store(in: &subscriptions)
+        model.$islandScale.removeDuplicates().receive(on: RunLoop.main)
+            .sink { [weak self] _ in if let self { self.resize(expanded: AppModel.shared.isExpanded) } }
+            .store(in: &subscriptions)
         model.$showInFullScreen.removeDuplicates().receive(on: RunLoop.main)
             .sink { [weak self] value in if let p = self?.panel { self?.applyFullScreenBehavior(to: p, show: value) } }
             .store(in: &subscriptions)
