@@ -30,13 +30,8 @@ struct SettingsRootView: View {
             Toggle("Раскрывать остров при наведении", isOn: $model.hoverEnabled)
             Toggle("Уменьшить анимации", isOn: $model.reduceMotion)
             VStack(alignment: .leading, spacing: 7) {
-                HStack { Text("Размер панели"); Spacer(); Text("\(Int(model.islandScale * 100))%").monospacedDigit().foregroundStyle(.secondary) }
-                Slider(value: $model.islandScale, in: 0.72...1.0, step: 0.02)
-                HStack { Text("Компактнее"); Spacer(); Text("Крупнее") }.font(.caption2).foregroundStyle(.secondary)
-            }
-            VStack(alignment: .leading, spacing: 7) {
-                HStack { Text("Плавность анимации"); Spacer(); Text(String(format: "%.2f с", model.animationDuration)).monospacedDigit().foregroundStyle(.secondary) }
-                Slider(value: $model.animationDuration, in: 0.22...0.65, step: 0.01)
+                HStack { Text("Длительность анимации"); Spacer(); Text(String(format: "%.2f с", model.animationDuration)).monospacedDigit().foregroundStyle(.secondary) }
+                Slider(value: $model.animationDuration, in: 0.3...0.7, step: 0.02)
             }
             Button("Добавить Notch Studio в автозагрузку") { registerLoginItem() }
             if !loginMessage.isEmpty { Text(loginMessage).font(.caption).foregroundStyle(.secondary) }
@@ -50,8 +45,8 @@ struct SettingsRootView: View {
             Toggle("Автоматическое раскрытие", isOn: $model.hoverEnabled)
             Toggle("Уменьшить движение", isOn: $model.reduceMotion)
             VStack(alignment: .leading, spacing: 7) {
-                HStack { Text("Размер раскрытого острова"); Spacer(); Text("\(Int(model.islandScale * 100))%").foregroundStyle(.secondary) }
-                Slider(value: $model.islandScale, in: 0.72...1.0, step: 0.02)
+                HStack { Text("Ширина раскрытого острова"); Spacer(); Text("\(Int(model.islandScale * 100))%").foregroundStyle(.secondary) }
+                Slider(value: $model.islandScale, in: 0.9...1.2, step: 0.05)
             }
             Toggle("Показывать поверх полноэкранных приложений", isOn: $model.showInFullScreen)
             Text("Подсказка: в полноэкранных приложениях macOS может управлять видимостью системных окон. Полное подавление в играх требует отдельной проверки каждого режима отображения.").font(.footnote).foregroundStyle(.secondary)
@@ -77,13 +72,13 @@ struct SettingsRootView: View {
             Picker("Тема", selection: $model.appearance) { ForEach(AppearanceMode.allCases) { Text($0.rawValue).tag($0) } }
             ColorPicker("Акцентный цвет", selection: $model.accent)
             Picker("Персонаж", selection: $model.character) { ForEach(Companion.all, id: \.self) { Text("\(Companion.emoji($0)) \($0)").tag($0) } }
-            Text("Доступно 25 персонажей. Выбранный персонаж виден слева от выреза. Анимации и реакции пока не реализованы.").font(.footnote).foregroundStyle(.secondary)
+            Text("Доступно 25 персонажей. Выбранный персонаж виден слева от выреза, когда не играет музыка. Анимации персонажей пока не реализованы.").font(.footnote).foregroundStyle(.secondary)
         }
     }
     private var permissions: some View {
         VStack(alignment: .leading, spacing: 16) {
             header("Разрешения", "macOS запрашивает доступ только для соответствующих функций")
-            permission("Автоматизация", "Управление Apple Music и Spotify", "com.apple.preference.security?Privacy_Automation")
+            permission("Автоматизация", "Запасной способ управления Apple Music и Spotify", "com.apple.preference.security?Privacy_Automation")
             permission("Запись экрана", "Снимок области экрана", "com.apple.preference.security?Privacy_ScreenCapture")
             Text("Системные ограничения macOS нельзя безопасно обходить. Для Wi-Fi, VPN, per-app volume и некоторых плееров могут понадобиться дополнительные API или драйверы.").font(.footnote).foregroundStyle(.secondary)
         }

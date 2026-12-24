@@ -6,46 +6,58 @@ struct IslandRootView: View {
     let geometry: NotchGeometry
     @EnvironmentObject private var model: AppModel
     @State private var aiProvider = AIProvider.gemini
+    @Namespace private var tabs
 
-    private var shape: UnevenRoundedRectangle {
-        let radius: CGFloat = model.isExpanded ? 28 : 12
-        return UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: radius, bottomTrailingRadius: radius, topTrailingRadius: 0, style: .continuous)
+    private var open: Bool { model.isExpanded }
+    private var openSize: CGSize { geometry.expandedSize(bodyHeight: model.activeModule.bodyHeight, scale: model.islandScale) }
+    private var shape: NotchShape { NotchShape(ear: open ? 10 : 6, radius: open ? 30 : 11) }
+    private var spring: Animation? {
+        if model.reduceMotion { return nil }
+        // A little bounce on the way out, a calm return.
+        return open ? .spring(response: model.animationDuration, dampingFraction: 0.74) : .spring(response: model.animationDuration * 0.85, dampingFraction: 0.92)
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if model.isExpanded {
+        let size = open ? openSize : geometry.compactSize
+        ZStack(alignment: .top) {
+            IslandBackground(open: open, shape: shape, notchHeight: geometry.notchHeight, artwork: model.activeModule == .music ? model.artwork : nil)
+            compactContent
+                .frame(width: geometry.compactSize.width, height: geometry.notchHeight)
+                .opacity(open ? 0 : 1)
+                .blur(radius: open ? 6 : 0)
+                .allowsHitTesting(!open)
+            if open {
                 expandedContent
-                    .padding(.horizontal, 18)
-                    .padding(.top, geometry.notchHeight)
-                    .padding(.bottom, 15)
-                    .transition(.opacity)
-            } else {
-                compactContent
+                    .frame(width: openSize.width, height: openSize.height, alignment: .top)
+                    .transition(.asymmetric(
+                        insertion: .modifier(active: Reveal(progress: 0), identity: Reveal(progress: 1)).animation(model.reduceMotion ? nil : .spring(response: model.animationDuration, dampingFraction: 0.82).delay(0.06)),
+                        removal: .opacity.animation(.easeOut(duration: 0.12))))
             }
         }
+        .frame(width: size.width, height: size.height, alignment: .top)
+        .clipShape(shape)
+        .shadow(color: .black.opacity(open ? 0.35 : 0), radius: 16, y: 8)
+        .animation(spring, value: open)
+        .animation(spring, value: model.activeModule)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(shape.fill(Color.black))
-                .clipShape(shape)
-        .animation(model.reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.88), value: model.isExpanded)
+        .focusEffectDisabled()
         .environment(\.colorScheme, .dark)
     }
 
     /// Content lives in the two wings; the middle is hidden by the camera housing.
     private var compactContent: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Text(Companion.emoji(model.character)).font(.system(size: 14))
-                if model.musicPlaying { Image(systemName: "waveform").foregroundStyle(model.accent).symbolEffect(.variableColor.iterative, isActive: !model.reduceMotion) }
+            Group {
+                if let track = model.nowPlaying, track.playing { ArtworkView(image: model.artwork, size: 20, radius: 6) }
+                else { Text(Companion.emoji(model.character)).font(.system(size: 14)) }
             }.frame(width: NotchGeometry.wingWidth)
             Color.clear.frame(width: geometry.notchWidth)
             Group {
-                if model.timerRunning { Text(countdownText).foregroundStyle(model.accent) }
-                else if model.batteryPercent > 0 { Text("\(model.batteryPercent)%").foregroundStyle(.white.opacity(0.7)) }
-                else { Circle().fill(model.accent).frame(width: 6, height: 6) }
-            }.font(.system(size: 10, weight: .medium, design: .rounded)).frame(width: NotchGeometry.wingWidth)
+                if model.timerRunning { Text(countdownText) }
+                else if model.nowPlaying?.playing == true { EqualizerBars(active: !model.reduceMotion && !open) }
+                else if model.batteryPercent > 0 { Text("\(model.batteryPercent)%").opacity(0.7) }
+            }.font(.system(size: 10, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(.white).frame(width: NotchGeometry.wingWidth)
         }
-        .frame(height: geometry.notchHeight)
         .contentShape(Rectangle())
         .onTapGesture { model.isExpanded = true }
     }
@@ -53,30 +65,55 @@ struct IslandRootView: View {
     private var countdownText: String { String(format: "%d:%02d", model.timerSeconds / 60, model.timerSeconds % 60) }
 
     private var expandedContent: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("NOTCH STUDIO").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(2).foregroundStyle(model.accent)
-                    Text("Центр управления").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                }
+        VStack(spacing: 10) {
+            // This row sits beside the camera housing, so it costs no extra height.
+            HStack {
+                Text(model.timerRunning ? countdownText : "\(model.batteryPercent)%")
+                    .font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(.white.opacity(0.55))
                 Spacer()
-                Button { SettingsWindow.show() } label: { Image(systemName: "gearshape").font(.system(size: 14)).foregroundStyle(.white.opacity(0.8)).padding(8).background(.white.opacity(0.08), in: Circle()) }.buttonStyle(.plain)
+                Button { SettingsWindow.show() } label: {
+                    Image(systemName: "gearshape.fill").font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).frame(width: 26, height: 26).contentShape(Rectangle())
+                }.buttonStyle(BounceButtonStyle()).help("Настройки")
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-              HStack(spacing: 6) {
-                ForEach(model.visibleModules) { item in
-                    Button { model.activeModule = item } label: { Image(systemName: item.icon).font(.system(size: 13, weight: .medium)).foregroundStyle(model.activeModule == item ? .black : .white.opacity(0.78)).frame(width: 44).padding(.vertical, 9).background(model.activeModule == item ? model.accent : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 11)) }.buttonStyle(.plain).help(item.rawValue)
-                }
-              }
+            .padding(.horizontal, 10)
+            .frame(height: geometry.notchHeight)
+
+            tabBar
+
+            if model.activeModule == .music {
+                musicView
+            } else {
+                ScrollView { moduleBody.frame(maxWidth: .infinity, alignment: .leading) }.scrollIndicators(.hidden)
             }
-            ScrollView {
-                if model.visibleModules.isEmpty { Text("Все модули выключены. Включите их в настройках.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)) }
-                else { moduleBody.frame(maxWidth: .infinity, alignment: .leading) }
-            }.scrollIndicators(.hidden)
-            HStack { Text("\(model.wifiName)").lineLimit(1); Spacer(); Label("\(model.batteryPercent)%", systemImage: model.isCharging ? "battery.100percent.bolt" : "battery.75percent") }.font(.system(size: 9)).foregroundStyle(.white.opacity(0.42))
         }
-        .padding(.top, 8)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 14)
     }
+
+    private var tabBar: some View {
+        ViewThatFits(in: .horizontal) {
+            tabRow(flexible: true)
+            ScrollView(.horizontal, showsIndicators: false) { tabRow(flexible: false) }
+        }
+        .frame(height: 30)
+    }
+
+    private func tabRow(flexible: Bool) -> some View {
+        HStack(spacing: 2) {
+            ForEach(model.visibleModules) { item in
+                let selected = model.activeModule == item
+                Button { model.activeModule = item } label: {
+                    Image(systemName: item.icon)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white.opacity(selected ? 1 : 0.5))
+                        .frame(minWidth: 40, maxWidth: flexible ? .infinity : nil, minHeight: 30)
+                        .background { if selected { Capsule().fill(.white.opacity(0.17)).matchedGeometryEffect(id: "tab", in: tabs) } }
+                        .contentShape(Rectangle())
+                }.buttonStyle(BounceButtonStyle()).help(item.rawValue)
+            }
+        }
+    }
+
     @ViewBuilder private var moduleBody: some View {
         switch model.activeModule {
         case .music: musicView
@@ -98,60 +135,47 @@ struct IslandRootView: View {
         }
     }
     private var musicView: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(LinearGradient(colors: [model.accent.opacity(0.8), .purple.opacity(0.55), .black], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 54, height: 54)
-                    .overlay(Image(systemName: "music.note").font(.system(size: 23)).foregroundStyle(.white))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(model.musicTitle).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(2)
-                    Text(model.musicArtist).font(.system(size: 10)).foregroundStyle(.white.opacity(0.58)).lineLimit(1)
-                    Text(model.musicSource.isEmpty ? "Apple Music / Spotify" : model.musicSource).font(.system(size: 8, weight: .medium)).foregroundStyle(model.accent)
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                ArtworkView(image: model.artwork, size: 52, radius: 12)
+                    .scaleEffect(model.nowPlaying?.playing == true ? 1 : 0.9)
+                    .animation(.spring(response: 0.4, dampingFraction: 0.6), value: model.nowPlaying?.playing)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.nowPlaying?.title ?? "Ничего не играет").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                    Text(model.nowPlaying?.artist ?? "Включите музыку в любом приложении").font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                    if !model.musicSource.isEmpty { Text(model.musicSource).font(.system(size: 9)).foregroundStyle(.white.opacity(0.4)).lineLimit(1) }
                 }
+                .id(model.nowPlaying?.title)
+                .transition(.opacity)
                 Spacer(minLength: 0)
+                EqualizerBars(active: model.nowPlaying?.playing == true && !model.reduceMotion)
             }
-            HStack {
-                Button { model.mediaCommand("previous track") } label: { Image(systemName: "backward.fill").font(.system(size: 13)) }
-                Spacer()
-                Button { model.mediaCommand(model.musicPlaying ? "pause" : "play") } label: {
-                    Image(systemName: model.musicPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 34, height: 34)
-                        .background(model.accent, in: Circle())
-                        .foregroundStyle(.black)
+            .animation(.easeInOut(duration: 0.25), value: model.nowPlaying?.title)
+            TrackProgress()
+            HStack(spacing: 30) {
+                Button { model.media(.previous) } label: { Image(systemName: "backward.fill").font(.system(size: 15)).frame(width: 32, height: 30).contentShape(Rectangle()) }
+                Button { model.media(.toggle) } label: {
+                    Image(systemName: model.nowPlaying?.playing == true ? "pause.fill" : "play.fill")
+                        .contentTransition(.symbolEffect(.replace))
+                        .font(.system(size: 21)).frame(width: 36, height: 30).contentShape(Rectangle())
                 }
-                Spacer()
-                Button { model.mediaCommand("next track") } label: { Image(systemName: "forward.fill").font(.system(size: 13)) }
+                Button { model.media(.next) } label: { Image(systemName: "forward.fill").font(.system(size: 15)).frame(width: 32, height: 30).contentShape(Rectangle()) }
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.white.opacity(0.9))
-            HStack(spacing: 7) {
-                Image(systemName: "speaker.fill").foregroundStyle(.white.opacity(0.48))
-                Slider(value: $model.systemVolume, in: 0...100, onEditingChanged: { _ in model.setSystemVolume(model.systemVolume) })
-                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.white.opacity(0.48))
-            }
-            .font(.system(size: 9))
-            Button("Обновить информацию о треке") { model.refreshMusic() }
-                .font(.system(size: 9))
-                .foregroundStyle(model.accent)
-                .buttonStyle(.plain)
+            .buttonStyle(BounceButtonStyle())
+            .foregroundStyle(.white)
+            .disabled(model.nowPlaying == nil)
+            .opacity(model.nowPlaying == nil ? 0.35 : 1)
         }
-        .padding(10)
-        .frame(maxWidth: 306)
-        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 0.7))
-        .frame(maxWidth: .infinity, alignment: .center)
     }
     private var weatherView: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let w = model.weather {
-                HStack { VStack(alignment: .leading) { Text("Кишинёв · Open-Meteo").font(.system(size: 10)).foregroundStyle(.white.opacity(0.55)); Text("\(Int(w.temp.rounded()))°").font(.system(size: 42, weight: .light)).foregroundStyle(.white) }; Spacer(); Image(systemName: "cloud.sun.fill").font(.system(size: 42)).foregroundStyle(model.accent) }
+                HStack { VStack(alignment: .leading) { Text("Кишинёв · Open-Meteo").font(.system(size: 10)).foregroundStyle(.white.opacity(0.55)); Text("\(Int(w.temp.rounded()))°").font(.system(size: 34, weight: .light)).foregroundStyle(.white) }; Spacer(); Image(systemName: "cloud.sun.fill").symbolRenderingMode(.multicolor).font(.system(size: 32)).foregroundStyle(model.accent) }
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) { weatherCell("Ветер", "\(Int(w.wind)) км/ч", "location.north.fill"); weatherCell("Влажность", "\(w.humidity)%", "humidity.fill"); weatherCell("Давление", "\(Int(w.pressure))", "gauge"); weatherCell("Восход", String(w.sunrise.suffix(5)), "sunrise.fill"); weatherCell("Закат", String(w.sunset.suffix(5)), "sunset.fill"); weatherCell("UV", String(format: "%.1f", w.uv), "sun.max.fill") }
             } else if model.weatherFailed { Text("Не удалось загрузить погоду. Проверьте интернет.").foregroundStyle(.white.opacity(0.6)) }
             else { ProgressView().tint(model.accent); Text("Загружаем погоду…").foregroundStyle(.white.opacity(0.6)) }
             Button("Обновить") { model.loadWeather() }.buttonStyle(.plain).foregroundStyle(model.accent).font(.system(size: 10))
-        }.padding(14).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
+        }
     }
     private func weatherCell(_ title: String, _ value: String, _ icon: String) -> some View { VStack(alignment: .leading, spacing: 5) { Image(systemName: icon).foregroundStyle(model.accent); Text(value).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white); Text(title).font(.system(size: 9)).foregroundStyle(.white.opacity(0.48)) }.frame(maxWidth: .infinity, alignment: .leading).padding(9).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12)) }
     private var connectivityView: some View { VStack(spacing: 9) { systemTile("Wi-Fi", detail: model.wifiName, icon: "wifi") { model.openSystemSettings("com.apple.wifi") }; systemTile("Bluetooth", detail: "Устройства и наушники", icon: "dot.radiowaves.left.and.right") { model.openSystemSettings("com.apple.BluetoothSettings") }; systemTile("VPN", detail: "Сетевые подключения", icon: "network") { model.openSystemSettings("com.apple.Network-Settings.extension") } } }

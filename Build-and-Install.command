@@ -17,10 +17,13 @@ if ! command -v xcodegen >/dev/null 2>&1; then
     exit 1
   fi
 fi
+command -v cmake >/dev/null 2>&1 || brew install cmake
 xcodegen generate
 xcodebuild -project NotchStudio.xcodeproj -scheme NotchStudio -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
 APP="build/Build/Products/Release/NotchStudio.app"
 if [ ! -d "$APP" ]; then echo "Сборка не создала .app"; exit 1; fi
+./scripts/add-media-adapter.sh "$APP"
+codesign --force --deep --sign - "$APP"
 mkdir -p "$HOME/Applications"
 rm -rf "$HOME/Applications/NotchStudio.app"
 cp -R "$APP" "$HOME/Applications/NotchStudio.app"

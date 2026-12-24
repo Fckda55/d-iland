@@ -19,10 +19,39 @@ final class NotchGeometryTests: XCTestCase {
         XCTAssertTrue(air.isHovering(CGPoint(x: 735, y: 700), expanded: true))
     }
 
+    func testEveryModuleFitsInsideTheFixedWindow() {
+        for module in IslandModule.allCases {
+            XCTAssertTrue(air.windowFrame().contains(air.frame(expanded: true, bodyHeight: module.bodyHeight)), module.rawValue)
+        }
+    }
+
     func testScreenWithoutNotch() {
         let external = NotchGeometry(screenFrame: CGRect(x: 1470, y: 0, width: 1920, height: 1080), safeTop: 0, leftArea: nil, rightArea: nil)
         XCTAssertFalse(external.hasNotch)
         XCTAssertEqual(external.frame(expanded: false).midX, 1470 + 960)
+    }
+}
+
+final class NowPlayingTests: XCTestCase {
+    func testStreamDiffsAreMerged() throws {
+        var state: [String: Any] = [:]
+        let full = #"{"type":"data","diff":false,"payload":{"title":"Song","artist":"Band","playing":true,"bundleIdentifier":"com.apple.WebKit.GPU","parentApplicationBundleIdentifier":"com.apple.Safari","durationMicros":200000000,"elapsedTimeMicros":10000000,"timestampEpochMicros":1000000000,"playbackRate":1,"artworkData":"aGk="}}"#
+        XCTAssertTrue(NowPlaying.apply(line: Data(full.utf8), to: &state))
+        var item = try XCTUnwrap(NowPlaying(state: state))
+        XCTAssertEqual(item.bundleID, "com.apple.Safari")
+        XCTAssertEqual(item.artwork, Data("hi".utf8))
+        XCTAssertEqual(item.position(at: Date(timeIntervalSince1970: 1005)), 15, accuracy: 0.001)
+        XCTAssertEqual(item.position(at: Date(timeIntervalSince1970: 9999)), 200, accuracy: 0.001)
+
+        XCTAssertTrue(NowPlaying.apply(line: Data(#"{"type":"data","diff":true,"payload":{"playing":false,"artworkData":null}}"#.utf8), to: &state))
+        item = try XCTUnwrap(NowPlaying(state: state))
+        XCTAssertEqual(item.title, "Song")
+        XCTAssertFalse(item.playing)
+        XCTAssertNil(item.artwork)
+
+        XCTAssertTrue(NowPlaying.apply(line: Data(#"{"type":"data","diff":false,"payload":{}}"#.utf8), to: &state))
+        XCTAssertNil(NowPlaying(state: state))
+        XCTAssertFalse(NowPlaying.apply(line: Data("noise".utf8), to: &state))
     }
 }
 

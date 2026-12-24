@@ -33,13 +33,16 @@ final class AppModel: ObservableObject {
     @Published var weatherFailed = false
     @Published var timerSeconds = 0
     @Published var timerRunning = false
-    @Published var musicTitle = "Нет активного трека"
-    @Published var musicArtist = "Откройте Apple Music или Spotify"
-    @Published var musicPlaying = false
-    @Published var musicSource = ""
+    @Published private(set) var nowPlaying: NowPlaying?
+    @Published private(set) var artwork: NSImage?
+    @Published private(set) var musicSource = ""
+    /// Opened from the menu: stay open until the pointer has visited the island.
+    var openedManually = false
     @Published var systemVolume = 50.0
     @Published var wifiName = "Проверка…"
 
+    static let defaultModules: Set<IslandModule> = [.music, .weather, .clipboard, .notes, .ai]
+    private var adapter: MediaAdapter?
     private var countdown: Timer?
     private var pollers: [Timer] = []
     private var pasteboardChange = 0
@@ -50,11 +53,11 @@ final class AppModel: ObservableObject {
         self.defaults = defaults
         accent = Color(hex: defaults.string(forKey: "accent") ?? "") ?? Color(red: 0.28, green: 0.72, blue: 1)
         appearance = AppearanceMode(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .dark
-        enabledModules = defaults.stringArray(forKey: "modules").map { Set($0.compactMap(IslandModule.init(rawValue:))) } ?? Set(IslandModule.allCases)
+        enabledModules = defaults.stringArray(forKey: "modules").map { Set($0.compactMap(IslandModule.init(rawValue:))) } ?? Self.defaultModules
         hoverEnabled = defaults.object(forKey: "hover") as? Bool ?? true
         reduceMotion = defaults.bool(forKey: "reduceMotion")
-        islandScale = min(1.0, max(0.72, defaults.object(forKey: "islandScale") as? Double ?? 0.86))
-        animationDuration = min(0.65, max(0.22, defaults.object(forKey: "animationDuration") as? Double ?? 0.42))
+        islandScale = min(1.2, max(0.9, defaults.object(forKey: "islandScale") as? Double ?? 1))
+        animationDuration = min(0.7, max(0.3, defaults.object(forKey: "animationDuration") as? Double ?? 0.46))
         showInFullScreen = defaults.bool(forKey: "fullScreen")
         character = defaults.string(forKey: "character") ?? "Eyes"
         notes = defaults.string(forKey: "notes") ?? ""
@@ -66,8 +69,9 @@ final class AppModel: ObservableObject {
         guard pollers.isEmpty else { return }
         applyAppearance()
         pasteboardChange = NSPasteboard.general.changeCount
-        refreshStatus(); refreshMusic(); refreshVolume(); loadWeather()
-        schedule(every: 10) { $0.refreshStatus(); $0.refreshMusic(); $0.refreshVolume() }
+        refreshStatus(); refreshVolume(); loadWeather(); startMusic()
+        schedule(every: 10) { $0.refreshStatus(); $0.refreshVolume() }
+        schedule(every: 3) { if $0.adapter == nil { $0.refreshMusicWithAppleScript() } }
         schedule(every: 1.2) { $0.captureClipboard() }
         schedule(every: 900) { $0.loadWeather() }
     }
@@ -172,29 +176,45 @@ final class AppModel: ObservableObject {
         return (fields[0], fields[1], fields[2].lowercased())
     }
 
-    func refreshMusic() {
-        let snapshots = runningPlayers.compactMap { app -> (String, String, String, String)? in
-            guard let item = musicSnapshot(for: app) else { return nil }
-            return (app, item.title, item.artist, item.state)
-        }
-        guard let selected = snapshots.first(where: { $0.3 == "playing" }) ?? snapshots.first else {
-            musicTitle = "Нет активного трека"
-            musicArtist = "Запустите музыку в Apple Music или Spotify"
-            musicPlaying = false
-            musicSource = ""
-            return
-        }
-        musicSource = selected.0
-        musicTitle = selected.1
-        musicArtist = selected.2
-        musicPlaying = selected.3 == "playing"
+    private func startMusic() {
+        adapter = MediaAdapter()
+        guard let adapter else { refreshMusicWithAppleScript(); return }
+        adapter.start(onUpdate: { [weak self] item in
+            MainActor.assumeIsolated { self?.show(item) }
+        }, onFailure: { [weak self] in
+            // Fall back to Apple Music / Spotify scripting if a macOS update blocks the adapter.
+            MainActor.assumeIsolated { self?.adapter = nil; self?.refreshMusicWithAppleScript() }
+        })
     }
 
-    func mediaCommand(_ command: String) {
-        guard !musicSource.isEmpty else { refreshMusic(); return }
-        appleScript("tell application \"\(musicSource)\" to \(command)")
-        Task { try? await Task.sleep(nanoseconds: 350_000_000); refreshMusic() }
+    func stopMusic() { adapter?.stop() }
+
+    func show(_ item: NowPlaying?) {
+        if item?.artwork != nowPlaying?.artwork { artwork = item?.artwork.flatMap(NSImage.init(data:)) }
+        if item?.bundleID != nowPlaying?.bundleID { musicSource = item.map { Self.appName($0.bundleID) } ?? "" }
+        if item != nowPlaying { nowPlaying = item }
     }
+
+    private static func appName(_ bundleID: String) -> String {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return "" }
+        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+    }
+
+    private func refreshMusicWithAppleScript() {
+        let snapshots = runningPlayers.compactMap { app in musicSnapshot(for: app).map { (app, $0) } }
+        guard let (app, item) = snapshots.first(where: { $0.1.state == "playing" }) ?? snapshots.first else { show(nil); return }
+        show(NowPlaying(state: ["title": item.title, "artist": item.artist, "playing": item.state == "playing",
+                                "bundleIdentifier": app == "Spotify" ? "com.spotify.client" : "com.apple.Music"]))
+    }
+
+    func media(_ action: MediaAction) {
+        if let adapter { adapter.send(action); return }
+        guard let id = nowPlaying?.bundleID else { return }
+        appleScript("tell application \"\(id == "com.spotify.client" ? "Spotify" : "Music")\" to \(action.appleScript)")
+        Task { try? await Task.sleep(nanoseconds: 350_000_000); refreshMusicWithAppleScript() }
+    }
+
+    func seek(to seconds: Double) { adapter?.seek(to: seconds) }
 
     func refreshVolume() {
         var error: NSDictionary?
@@ -248,6 +268,14 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
 enum IslandModule: String, CaseIterable, Identifiable {
     case music = "Музыка", weather = "Погода", calendar = "Календарь", shelf = "Файловая полка", mirror = "Камера-зеркало", battery = "Батарея", hud = "Громкость", clipboard = "Буфер обмена", ai = "AI: Gemini / DeepSeek", screenshots = "Снимок экрана", screenRecording = "Запись экрана", connectivity = "Wi-Fi / Bluetooth / VPN", developer = "Терминал", notes = "Заметки и таймер", characters = "Персонажи", menuBar = "Универсальный доступ"
     var id: String { rawValue }
+    /// Height of the open island below the notch; each module takes only what it needs.
+    var bodyHeight: CGFloat {
+        switch self {
+        case .music: 184; case .weather: 214; case .ai: 330; case .characters: 280
+        case .notes, .clipboard, .connectivity: 236
+        default: 134
+        }
+    }
     var icon: String {
         switch self {
         case .music: "waveform"; case .weather: "cloud.sun"; case .calendar: "calendar"; case .shelf: "tray.and.arrow.down"

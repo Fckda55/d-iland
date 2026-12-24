@@ -3,8 +3,10 @@ import AppKit
 /// Pure geometry of the island, kept free of live NSScreen state so it can be tested.
 struct NotchGeometry: Equatable {
     static let wingWidth: CGFloat = 56
-    static let expandedWidth: CGFloat = 392
-    static let expandedBodyHeight: CGFloat = 350
+    static let expandedWidth: CGFloat = 348
+    static let maxBodyHeight: CGFloat = 330
+    /// Transparent room around the open island for its shadow and spring overshoot.
+    static let windowMargin: CGFloat = 36
 
     let screenFrame: CGRect
     let notchWidth: CGFloat
@@ -36,17 +38,28 @@ struct NotchGeometry: Equatable {
     }
 
     var compactSize: CGSize { CGSize(width: notchWidth + Self.wingWidth * 2, height: notchHeight) }
-    var expandedSize: CGSize { CGSize(width: Self.expandedWidth, height: notchHeight + Self.expandedBodyHeight) }
 
-    func frame(expanded: Bool, scale: Double = 1.0) -> CGRect {
-        let baseSize = expanded ? expandedSize : compactSize
-        let size = expanded ? CGSize(width: baseSize.width * scale, height: notchHeight + (baseSize.height - notchHeight) * scale) : baseSize
-        return CGRect(x: centerX - size.width / 2, y: screenFrame.maxY - size.height, width: size.width, height: size.height)
+    func expandedSize(bodyHeight: CGFloat = maxBodyHeight, scale: Double = 1) -> CGSize {
+        CGSize(width: max(Self.expandedWidth, notchWidth + 150) * scale, height: notchHeight + bodyHeight)
     }
 
-    func isHovering(_ point: CGPoint, expanded: Bool) -> Bool {
+    private func topCentered(_ size: CGSize) -> CGRect {
+        CGRect(x: centerX - size.width / 2, y: screenFrame.maxY - size.height, width: size.width, height: size.height)
+    }
+
+    func frame(expanded: Bool, bodyHeight: CGFloat = maxBodyHeight, scale: Double = 1) -> CGRect {
+        topCentered(expanded ? expandedSize(bodyHeight: bodyHeight, scale: scale) : compactSize)
+    }
+
+    /// The window never changes size while animating; only its SwiftUI content moves.
+    func windowFrame(scale: Double = 1) -> CGRect {
+        let size = expandedSize(scale: scale)
+        return topCentered(CGSize(width: size.width + Self.windowMargin * 2, height: size.height + Self.windowMargin))
+    }
+
+    func isHovering(_ point: CGPoint, expanded: Bool, bodyHeight: CGFloat = maxBodyHeight, scale: Double = 1) -> Bool {
         // CGRect.contains excludes the max edge, and the pointer pushed to the top sits exactly on it.
-        let margin: CGFloat = expanded ? 16 : 4
-        return frame(expanded: expanded).insetBy(dx: -margin, dy: -margin).contains(point)
+        let margin: CGFloat = expanded ? 12 : 4
+        return frame(expanded: expanded, bodyHeight: bodyHeight, scale: scale).insetBy(dx: -margin, dy: -margin).contains(point)
     }
 }

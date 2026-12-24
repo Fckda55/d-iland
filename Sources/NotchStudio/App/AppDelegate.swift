@@ -30,9 +30,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = item
     }
 
-    func applicationWillTerminate(_ notification: Notification) { AppModel.shared.saveNotes() }
+    func applicationWillTerminate(_ notification: Notification) { AppModel.shared.saveNotes(); AppModel.shared.stopMusic() }
 
-    @objc private func toggleIsland() { AppModel.shared.isExpanded.toggle() }
+    @objc private func toggleIsland() {
+        let model = AppModel.shared
+        model.openedManually = !model.isExpanded
+        model.isExpanded.toggle()
+    }
     @objc private func openSettings() { SettingsWindow.show() }
     @objc private func reloadIsland() { islandController?.show() }
     @objc private func quit() { NSApp.terminate(nil) }

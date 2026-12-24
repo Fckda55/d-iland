@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 import Combine
-import QuartzCore
 
 /// Borderless panels refuse keyboard focus and are pushed below the menu bar by default.
 final class IslandPanel: NSPanel {
@@ -40,7 +39,7 @@ final class IslandWindowController {
         self.geometry = geometry
         model.isExpanded = false
 
-        let p = IslandPanel(contentRect: geometry.frame(expanded: false), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let p = IslandPanel(contentRect: geometry.windowFrame(scale: model.islandScale), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
@@ -48,6 +47,7 @@ final class IslandWindowController {
         p.hidesOnDeactivate = false
         p.isMovable = false
         p.isReleasedWhenClosed = false
+        p.ignoresMouseEvents = true
         p.onCancel = { AppModel.shared.isExpanded = false }
         let host = NSHostingView(rootView: IslandRootView(geometry: geometry).environmentObject(model))
         host.sizingOptions = []
@@ -56,11 +56,15 @@ final class IslandWindowController {
         p.orderFrontRegardless()
         panel = p
 
-        model.$isExpanded.removeDuplicates().receive(on: RunLoop.main)
-            .sink { [weak self] in self?.resize(expanded: $0) }.store(in: &subscriptions)
-        model.$islandScale.removeDuplicates().receive(on: RunLoop.main)
-            .sink { [weak self] _ in if let self { self.resize(expanded: AppModel.shared.isExpanded) } }
-            .store(in: &subscriptions)
+        model.$isExpanded.removeDuplicates().dropFirst().receive(on: RunLoop.main)
+            .sink { [weak self] expanded in
+                if expanded { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+                else { self?.panel?.makeFirstResponder(nil) }
+            }.store(in: &subscriptions)
+        model.$islandScale.removeDuplicates().dropFirst().receive(on: RunLoop.main)
+            .sink { [weak self] scale in
+                if let self, let geometry = self.geometry { self.panel?.setFrame(geometry.windowFrame(scale: scale), display: true) }
+            }.store(in: &subscriptions)
         model.$showInFullScreen.removeDuplicates().receive(on: RunLoop.main)
             .sink { [weak self] value in if let p = self?.panel { self?.applyFullScreenBehavior(to: p, show: value) } }
             .store(in: &subscriptions)
@@ -68,7 +72,7 @@ final class IslandWindowController {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.show() }.store(in: &subscriptions)
 
-        trackingTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        trackingTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.updateHoverState() }
         }
     }
@@ -85,33 +89,19 @@ final class IslandWindowController {
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, show ? .fullScreenAuxiliary : .fullScreenNone]
     }
 
-    private func resize(expanded: Bool) {
-        guard let panel, let geometry else { return }
-        let model = AppModel.shared
-        let frame = geometry.frame(expanded: expanded, scale: model.islandScale)
-        if AppModel.shared.reduceMotion {
-            panel.setFrame(frame, display: true)
-        } else {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = model.animationDuration
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                panel.animator().setFrame(frame, display: true)
-            }
-        }
-        if !expanded { panel.makeFirstResponder(nil) }
-    }
-
     private func updateHoverState() {
         let model = AppModel.shared
-        guard let panel, let geometry, model.hoverEnabled else { return }
-        let inside = geometry.isHovering(NSEvent.mouseLocation, expanded: model.isExpanded)
+        guard let panel, let geometry else { return }
+        let inside = geometry.isHovering(NSEvent.mouseLocation, expanded: model.isExpanded,
+                                         bodyHeight: model.activeModule.bodyHeight, scale: model.islandScale)
+        // The window is larger than the visible island, so let clicks through everywhere else.
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+        if inside { model.openedManually = false }
+        guard model.hoverEnabled || model.isExpanded, inside != model.isExpanded, !model.openedManually else { hoverCandidateSince = nil; return }
         // Keep the panel open while typing or interacting with the embedded browser.
-        if !inside && model.isExpanded && panel.isKeyWindow && (model.activeModule == .notes || model.activeModule == .ai) { hoverCandidateSince = nil; return }
-        guard inside != model.isExpanded else { hoverCandidateSince = nil; return }
-        let now = Date()
-        if hoverCandidateSince == nil { hoverCandidateSince = now; return }
-        let dwell = inside ? 0.12 : 0.30
-        if now.timeIntervalSince(hoverCandidateSince!) >= dwell {
+        if !inside && panel.isKeyWindow && (model.activeModule == .notes || model.activeModule == .ai) { hoverCandidateSince = nil; return }
+        guard let since = hoverCandidateSince else { hoverCandidateSince = Date(); return }
+        if Date().timeIntervalSince(since) >= (inside ? 0.05 : 0.28) {
             model.isExpanded = inside
             hoverCandidateSince = nil
         }
