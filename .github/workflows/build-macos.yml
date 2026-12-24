@@ -31,7 +31,12 @@ jobs:
         run: xcodebuild -version && uname -m
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          set -euo pipefail
+          # The release build installs in seconds; Homebrew spends about nine minutes on Intel runners.
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -96,7 +101,8 @@ jobs:
           echo "Adapter reports: $(perl -e 'alarm 15; exec @ARGV' /usr/bin/perl "$A/Resources/mediaremote-adapter.pl" "$A/Frameworks/MediaRemoteAdapter.framework" get --no-artwork 2>&1 | cut -c1-600)"
           pkill -x "QuickTime Player" || true
           "$BIN" --snapshot "$PWD/snapshots" & SNAP=$!
-          ( sleep 90; kill $SNAP 2>/dev/null ) & 
+          # A frozen interface must fail the build and show where it froze.
+          ( sleep 75; if kill -0 $SNAP 2>/dev/null; then ls snapshots; sample $SNAP 2 -file "$RUNNER_TEMP/hang.txt" >/dev/null 2>&1; echo "HANG STACK"; sed -n '/Call graph/,/Total number/p' "$RUNNER_TEMP/hang.txt" | cut -c1-230 | head -170; kill -9 $SNAP; fi ) &
           wait $SNAP
           ls -la snapshots
           test -s snapshots/compact.png

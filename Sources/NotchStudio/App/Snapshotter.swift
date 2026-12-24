@@ -30,6 +30,7 @@ enum Snapshotter {
             model.musicPage = .cover
             await save(island, directory, "expanded-cover")
             model.musicPage = .player
+            await save(island, directory, "expanded-player-after-cover")
             model.shelf = [URL(fileURLWithPath: "/System/Applications/Music.app"), URL(fileURLWithPath: "/System/Applications/Notes.app")]
             model.activeModule = .shelf
             await save(island, directory, "expanded-shelf")
