@@ -270,15 +270,15 @@ struct IslandRootView: View {
     }
 
     @ViewBuilder private func favoriteActions(_ track: FavoriteTrack) -> some View {
-        Button("Найти на SoundCloud") { open(track.searchURL("https://soundcloud.com/search")) }
-        Button("Найти на YouTube") { open(track.searchURL("https://www.youtube.com/results")) }
-        Button("Найти в Яндекс Музыке") { open(track.searchURL("https://music.yandex.ru/search")) }
+        Button("Найти на SoundCloud") { browse(track.searchURL("https://soundcloud.com/search")) }
+        Button("Найти на YouTube") { browse(track.searchURL("https://www.youtube.com/results")) }
+        Button("Найти в Яндекс Музыке") { browse(track.searchURL("https://music.yandex.ru/search")) }
         Button("Скопировать название") { model.copyClipboard(track.query) }
         Divider()
         Button("Удалить из избранного", role: .destructive) { model.removeFavorite(track) }
     }
 
-    private func open(_ url: URL?) { if let url { NSWorkspace.shared.open(url) } }
+    private func browse(_ url: URL?) { if let url { NSWorkspace.shared.open(url) } }
     private var weatherView: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let w = model.weather {
