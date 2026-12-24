@@ -9,7 +9,7 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
     private let defaults: UserDefaults
 
-    @Published var isExpanded = false
+    // MARK: Settings (saved)
     @Published var accent: Color { didSet { defaults.set(accent.hexString, forKey: "accent") } }
     @Published var appearance: AppearanceMode { didSet { defaults.set(appearance.rawValue, forKey: "appearance"); applyAppearance() } }
     @Published var enabledModules: Set<IslandModule> {
@@ -18,14 +18,33 @@ final class AppModel: ObservableObject {
             if !enabledModules.contains(activeModule), let first = visibleModules.first { activeModule = first }
         }
     }
+    @Published var moduleOrder: [IslandModule] { didSet { defaults.set(moduleOrder.map(\.rawValue), forKey: "moduleOrder") } }
     @Published var hoverEnabled: Bool { didSet { defaults.set(hoverEnabled, forKey: "hover") } }
     @Published var reduceMotion: Bool { didSet { defaults.set(reduceMotion, forKey: "reduceMotion") } }
     @Published var islandScale: Double { didSet { defaults.set(islandScale, forKey: "islandScale") } }
     @Published var animationDuration: Double { didSet { defaults.set(animationDuration, forKey: "animationDuration") } }
+    @Published var openDelay: Double { didSet { defaults.set(openDelay, forKey: "openDelay") } }
+    @Published var closeDelay: Double { didSet { defaults.set(closeDelay, forKey: "closeDelay") } }
+    @Published var motionStyle: MotionStyle { didSet { defaults.set(motionStyle.rawValue, forKey: "motionStyle") } }
+    @Published var glassStyle: GlassStyle { didSet { defaults.set(glassStyle.rawValue, forKey: "glassStyle") } }
+    @Published var glassTint: Double { didSet { defaults.set(glassTint, forKey: "glassTint") } }
+    @Published var cornerRadius: Double { didSet { defaults.set(cornerRadius, forKey: "cornerRadius") } }
+    @Published var showShadow: Bool { didSet { defaults.set(showShadow, forKey: "shadow") } }
+    @Published var artworkGlow: Bool { didSet { defaults.set(artworkGlow, forKey: "artworkGlow") } }
+    @Published var haptics: Bool { didSet { defaults.set(haptics, forKey: "haptics") } }
+    @Published var leftWing: LeftWing { didSet { defaults.set(leftWing.rawValue, forKey: "leftWing") } }
+    @Published var rightWing: RightWing { didSet { defaults.set(rightWing.rawValue, forKey: "rightWing") } }
+    @Published var rememberTab: Bool { didSet { defaults.set(rememberTab, forKey: "rememberTab") } }
     @Published var showInFullScreen: Bool { didSet { defaults.set(showInFullScreen, forKey: "fullScreen") } }
     @Published var character: String { didSet { defaults.set(character, forKey: "character") } }
+    @Published var aiProvider: AIProvider { didSet { defaults.set(aiProvider.rawValue, forKey: "aiProvider") } }
     @Published var notes: String { didSet { saveNotes() } }
-    @Published var activeModule: IslandModule = .music
+    @Published var activeModule: IslandModule { didSet { defaults.set(activeModule.rawValue, forKey: "activeModule") } }
+
+    // MARK: Live state
+    @Published var isExpanded = false
+    /// The pointer rests on the closed island; it swells slightly before opening.
+    @Published var isHovering = false
     @Published var batteryPercent = 0
     @Published var isCharging = false
     @Published var clipboardItems: [String] = []
@@ -36,32 +55,84 @@ final class AppModel: ObservableObject {
     @Published private(set) var nowPlaying: NowPlaying?
     @Published private(set) var artwork: NSImage?
     @Published private(set) var musicSource = ""
-    /// Opened from the menu: stay open until the pointer has visited the island.
-    var openedManually = false
     @Published var systemVolume = 50.0
     @Published var wifiName = "Проверка…"
+    /// Opened from the menu or settings: stay open until the pointer has visited the island.
+    var openedManually = false
 
     static let defaultModules: Set<IslandModule> = [.music, .weather, .clipboard, .notes, .ai]
+    static let defaultAccent = Color(red: 0.28, green: 0.72, blue: 1)
     private var adapter: MediaAdapter?
     private var countdown: Timer?
     private var pollers: [Timer] = []
     private var pasteboardChange = 0
 
-    var visibleModules: [IslandModule] { IslandModule.allCases.filter(enabledModules.contains) }
+    var visibleModules: [IslandModule] { moduleOrder.filter(enabledModules.contains) }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        accent = Color(hex: defaults.string(forKey: "accent") ?? "") ?? Color(red: 0.28, green: 0.72, blue: 1)
-        appearance = AppearanceMode(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .dark
-        enabledModules = defaults.stringArray(forKey: "modules").map { Set($0.compactMap(IslandModule.init(rawValue:))) } ?? Self.defaultModules
-        hoverEnabled = defaults.object(forKey: "hover") as? Bool ?? true
-        reduceMotion = defaults.bool(forKey: "reduceMotion")
-        islandScale = min(1.2, max(0.9, defaults.object(forKey: "islandScale") as? Double ?? 1))
-        animationDuration = min(0.7, max(0.3, defaults.object(forKey: "animationDuration") as? Double ?? 0.46))
-        showInFullScreen = defaults.bool(forKey: "fullScreen")
-        character = defaults.string(forKey: "character") ?? "Eyes"
-        notes = defaults.string(forKey: "notes") ?? ""
-        if let first = visibleModules.first, !enabledModules.contains(activeModule) { activeModule = first }
+        let d = defaults
+        accent = Color(hex: d.string(forKey: "accent") ?? "") ?? Self.defaultAccent
+        appearance = Self.option(d, "appearance", .dark)
+        enabledModules = d.stringArray(forKey: "modules").map { Set($0.compactMap(IslandModule.init(stored:))) } ?? Self.defaultModules
+        let saved = (d.stringArray(forKey: "moduleOrder") ?? []).compactMap(IslandModule.init(stored:))
+        moduleOrder = saved + IslandModule.allCases.filter { !saved.contains($0) }
+        hoverEnabled = Self.flag(d, "hover", true)
+        reduceMotion = Self.flag(d, "reduceMotion", false)
+        islandScale = Self.number(d, "islandScale", 1, 0.9...1.2)
+        animationDuration = Self.number(d, "animationDuration", 0.5, 0.3...0.8)
+        openDelay = Self.number(d, "openDelay", 0.12, 0...0.6)
+        closeDelay = Self.number(d, "closeDelay", 0.35, 0.1...1.2)
+        motionStyle = Self.option(d, "motionStyle", .mac)
+        glassStyle = Self.option(d, "glassStyle", .liquid)
+        glassTint = Self.number(d, "glassTint", 0.1, 0...0.8)
+        cornerRadius = Self.number(d, "cornerRadius", 30, 16...36)
+        showShadow = Self.flag(d, "shadow", true)
+        artworkGlow = Self.flag(d, "artworkGlow", true)
+        haptics = Self.flag(d, "haptics", true)
+        leftWing = Self.option(d, "leftWing", .auto)
+        rightWing = Self.option(d, "rightWing", .auto)
+        rememberTab = Self.flag(d, "rememberTab", true)
+        showInFullScreen = Self.flag(d, "fullScreen", false)
+        character = d.string(forKey: "character") ?? "Eyes"
+        aiProvider = Self.option(d, "aiProvider", .chatGPT)
+        notes = d.string(forKey: "notes") ?? ""
+        let remembered = Self.flag(d, "rememberTab", true) ? d.string(forKey: "activeModule").flatMap(IslandModule.init(stored:)) : nil
+        activeModule = remembered ?? .music
+        if !enabledModules.contains(activeModule), let first = visibleModules.first { activeModule = first }
+    }
+
+    private static func flag(_ d: UserDefaults, _ key: String, _ fallback: Bool) -> Bool { d.object(forKey: key) as? Bool ?? fallback }
+    private static func number(_ d: UserDefaults, _ key: String, _ fallback: Double, _ range: ClosedRange<Double>) -> Double {
+        min(range.upperBound, max(range.lowerBound, d.object(forKey: key) as? Double ?? fallback))
+    }
+    private static func option<T: RawRepresentable>(_ d: UserDefaults, _ key: String, _ fallback: T) -> T where T.RawValue == String {
+        d.string(forKey: key).flatMap(T.init(rawValue:)) ?? fallback
+    }
+
+    /// Restores every setting except notes.
+    func resetSettings() {
+        accent = Self.defaultAccent; appearance = .dark; moduleOrder = IslandModule.allCases; enabledModules = Self.defaultModules
+        hoverEnabled = true; reduceMotion = false; islandScale = 1; animationDuration = 0.5; openDelay = 0.12; closeDelay = 0.35
+        motionStyle = .mac; glassStyle = .liquid; glassTint = 0.1; cornerRadius = 30; showShadow = true; artworkGlow = true
+        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; showInFullScreen = false; character = "Eyes"; aiProvider = .chatGPT
+    }
+
+    func move(_ module: IslandModule, by offset: Int) {
+        guard let index = moduleOrder.firstIndex(of: module) else { return }
+        let target = index + offset
+        guard moduleOrder.indices.contains(target) else { return }
+        moduleOrder.swapAt(index, target)
+    }
+
+    /// Opens the island for a moment so a settings change can be seen.
+    func preview() {
+        openedManually = true
+        isExpanded = true
+        Task {
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if openedManually { openedManually = false; isExpanded = false }
+        }
     }
 
     /// Starts polling. Separate from init so tests and snapshots have no side effects.
@@ -260,14 +331,53 @@ final class AppModel: ObservableObject {
     }
 }
 
+enum MotionStyle: String, CaseIterable, Identifiable {
+    case mac, gentle, bouncy, snappy
+    var id: Self { self }
+    var title: String {
+        switch self { case .mac: "Как в macOS"; case .gentle: "Мягкая"; case .bouncy: "Упругая"; case .snappy: "Быстрая" }
+    }
+    func animation(opening: Bool, duration: Double) -> Animation {
+        switch self {
+        case .mac: opening ? .spring(response: duration, dampingFraction: 0.86) : .spring(response: duration * 0.8, dampingFraction: 1)
+        case .gentle: opening ? .spring(response: duration * 1.3, dampingFraction: 1) : .spring(response: duration * 1.1, dampingFraction: 1)
+        case .bouncy: opening ? .spring(response: duration, dampingFraction: 0.66) : .spring(response: duration * 0.85, dampingFraction: 0.82)
+        case .snappy: opening ? .spring(response: duration * 0.6, dampingFraction: 0.9) : .spring(response: duration * 0.5, dampingFraction: 1)
+        }
+    }
+}
+
+enum GlassStyle: String, CaseIterable, Identifiable {
+    case liquid, frosted, solid
+    var id: Self { self }
+    var title: String { switch self { case .liquid: "Liquid Glass"; case .frosted: "Матовое"; case .solid: "Чёрное" } }
+}
+
+enum LeftWing: String, CaseIterable, Identifiable {
+    case auto, character, none
+    var id: Self { self }
+    var title: String { switch self { case .auto: "Обложка, иначе персонаж"; case .character: "Персонаж"; case .none: "Ничего" } }
+}
+
+enum RightWing: String, CaseIterable, Identifiable {
+    case auto, battery, clock, none
+    var id: Self { self }
+    var title: String { switch self { case .auto: "Таймер, музыка или батарея"; case .battery: "Батарея"; case .clock: "Часы"; case .none: "Ничего" } }
+}
+
 enum AppearanceMode: String, CaseIterable, Identifiable {
     case system = "Системная", dark = "Тёмная", light = "Светлая"
     var id: String { rawValue }
 }
 
 enum IslandModule: String, CaseIterable, Identifiable {
-    case music = "Музыка", weather = "Погода", calendar = "Календарь", shelf = "Файловая полка", mirror = "Камера-зеркало", battery = "Батарея", hud = "Громкость", clipboard = "Буфер обмена", ai = "AI: Gemini / DeepSeek", screenshots = "Снимок экрана", screenRecording = "Запись экрана", connectivity = "Wi-Fi / Bluetooth / VPN", developer = "Терминал", notes = "Заметки и таймер", characters = "Персонажи", menuBar = "Универсальный доступ"
+    case music = "Музыка", weather = "Погода", calendar = "Календарь", shelf = "Файловая полка", mirror = "Камера-зеркало", battery = "Батарея", hud = "Громкость", clipboard = "Буфер обмена", ai = "ChatGPT и Claude", screenshots = "Снимок экрана", screenRecording = "Запись экрана", connectivity = "Wi-Fi / Bluetooth / VPN", developer = "Терминал", notes = "Заметки и таймер", characters = "Персонажи", menuBar = "Универсальный доступ"
     var id: String { rawValue }
+    /// Reads saved names, including ones used by earlier versions.
+    init?(stored: String) {
+        if stored == "AI: Gemini / DeepSeek" { self = .ai } else { self.init(rawValue: stored) }
+    }
+
     /// Height of the open island below the notch; each module takes only what it needs.
     var bodyHeight: CGFloat {
         switch self {

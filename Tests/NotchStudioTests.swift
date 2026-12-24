@@ -77,6 +77,33 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotEqual(second.activeModule, .music)
     }
 
+    func testCustomisationSurvivesRestartAndResets() {
+        let defaults = freshDefaults()
+        let first = AppModel(defaults: defaults)
+        first.motionStyle = .bouncy; first.glassStyle = .solid; first.cornerRadius = 20; first.rightWing = .clock
+        first.aiProvider = .claude; first.notes = "keep"
+        first.move(.weather, by: -1)
+        let second = AppModel(defaults: defaults)
+        XCTAssertEqual(second.motionStyle, .bouncy)
+        XCTAssertEqual(second.glassStyle, .solid)
+        XCTAssertEqual(second.cornerRadius, 20)
+        XCTAssertEqual(second.rightWing, .clock)
+        XCTAssertEqual(second.aiProvider, .claude)
+        XCTAssertEqual(Array(second.moduleOrder.prefix(2)), [.weather, .music])
+        XCTAssertEqual(Array(second.visibleModules.prefix(2)), [.weather, .music])
+        second.resetSettings()
+        let third = AppModel(defaults: defaults)
+        XCTAssertEqual(third.motionStyle, .mac)
+        XCTAssertEqual(third.moduleOrder, IslandModule.allCases)
+        XCTAssertEqual(third.notes, "keep")
+    }
+
+    func testOldAIModuleNameStillEnablesTheTab() {
+        let defaults = freshDefaults()
+        defaults.set(["Музыка", "AI: Gemini / DeepSeek"], forKey: "modules")
+        XCTAssertEqual(AppModel(defaults: defaults).enabledModules, [.music, .ai])
+    }
+
     func testClipboardHistorySkipsConcealedItemsAndDuplicates() {
         let model = AppModel(defaults: freshDefaults())
         let board = NSPasteboard.withUniqueName()

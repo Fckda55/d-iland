@@ -1,93 +1,190 @@
 import SwiftUI
 import ServiceManagement
 
+enum SettingsSection: String, CaseIterable, Identifiable {
+    case general = "Общие", motion = "Анимация", look = "Внешний вид", notch = "У выреза", modules = "Модули", ai = "ChatGPT и Claude", permissions = "Разрешения", about = "О программе"
+    var id: Self { self }
+    var icon: String {
+        switch self {
+        case .general: "gearshape"; case .motion: "wand.and.stars"; case .look: "paintpalette"; case .notch: "rectangle.topthird.inset.filled"
+        case .modules: "square.grid.2x2"; case .ai: "sparkles"; case .permissions: "hand.raised"; case .about: "info.circle"
+        }
+    }
+}
+
 struct SettingsRootView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var selected = "Общие"
-    @State private var loginMessage = ""
-    private let sections = ["Общие", "Остров", "Модули", "Внешний вид", "Разрешения"]
+    @State private var selected: SettingsSection? = .general
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginError = ""
+    @State private var signedOut = false
+    @State private var confirmReset = false
+
     var body: some View {
         NavigationSplitView {
-            List(sections, id: \.self, selection: $selected) { s in Label(s, systemImage: icon(s)).tag(s) }
-                .listStyle(.sidebar).navigationTitle("Notch Studio")
+            List(SettingsSection.allCases, selection: $selected) { section in
+                Label(section.rawValue, systemImage: section.icon).tag(section)
+            }
+            .navigationSplitViewColumnWidth(210)
         } detail: {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    switch selected {
-                    case "Общие": general
-                    case "Остров": island
-                    case "Модули": modules
-                    case "Внешний вид": appearance
-                    default: permissions
-                    }
-                }.padding(26).frame(maxWidth: 720, alignment: .leading)
-            }.background(Color(nsColor: .windowBackgroundColor))
-        }.frame(minWidth: 820, minHeight: 620)
+            let section = selected ?? .general
+            Form { content(section) }
+                .formStyle(.grouped)
+                .navigationTitle(section.rawValue)
+        }
+        .frame(minWidth: 780, minHeight: 580)
     }
-    private var general: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            header("Общие", "Запуск и поведение приложения")
-            Toggle("Раскрывать остров при наведении", isOn: $model.hoverEnabled)
-            Toggle("Уменьшить анимации", isOn: $model.reduceMotion)
-            VStack(alignment: .leading, spacing: 7) {
-                HStack { Text("Длительность анимации"); Spacer(); Text(String(format: "%.2f с", model.animationDuration)).monospacedDigit().foregroundStyle(.secondary) }
-                Slider(value: $model.animationDuration, in: 0.3...0.7, step: 0.02)
-            }
-            Button("Добавить Notch Studio в автозагрузку") { registerLoginItem() }
-            if !loginMessage.isEmpty { Text(loginMessage).font(.caption).foregroundStyle(.secondary) }
-            Text("Приложение работает в фоне. Закрытие окна настроек не выключает остров.").font(.footnote).foregroundStyle(.secondary)
+
+    @ViewBuilder private func content(_ section: SettingsSection) -> some View {
+        switch section {
+        case .general: general
+        case .motion: motion
+        case .look: look
+        case .notch: notch
+        case .modules: modules
+        case .ai: ai
+        case .permissions: permissions
+        case .about: about
         }
     }
-    private var island: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            header("Остров", "Поведение интерактивной области у выреза")
-            Text("Остров привязывается к верхней центральной зоне дисплея и раскрывается при наведении. Геометрия safe area зависит от конкретной модели и внешнего дисплея.").font(.callout).foregroundStyle(.secondary)
-            Toggle("Автоматическое раскрытие", isOn: $model.hoverEnabled)
-            Toggle("Уменьшить движение", isOn: $model.reduceMotion)
-            VStack(alignment: .leading, spacing: 7) {
-                HStack { Text("Ширина раскрытого острова"); Spacer(); Text("\(Int(model.islandScale * 100))%").foregroundStyle(.secondary) }
-                Slider(value: $model.islandScale, in: 0.9...1.2, step: 0.05)
-            }
+
+    @ViewBuilder private var general: some View {
+        Section {
+            Toggle("Запускать при входе в систему", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
+            if !loginError.isEmpty { Text(loginError).font(.caption).foregroundStyle(.red) }
             Toggle("Показывать поверх полноэкранных приложений", isOn: $model.showInFullScreen)
-            Text("Подсказка: в полноэкранных приложениях macOS может управлять видимостью системных окон. Полное подавление в играх требует отдельной проверки каждого режима отображения.").font(.footnote).foregroundStyle(.secondary)
+            Toggle("Тактильный отклик трекпада при раскрытии", isOn: $model.haptics)
+            Picker("Тема окна настроек", selection: $model.appearance) { ForEach(AppearanceMode.allCases) { Text($0.rawValue).tag($0) } }
+        } footer: {
+            Text("Notch Studio работает в фоне. Закрытие этого окна не выключает остров; выйти можно через значок в строке меню.")
+        }
+        Section {
+            Button("Сбросить все настройки…", role: .destructive) { confirmReset = true }
+                .confirmationDialog("Вернуть все настройки по умолчанию? Заметки останутся.", isPresented: $confirmReset) {
+                    Button("Сбросить", role: .destructive) { model.resetSettings() }
+                }
         }
     }
-    private var modules: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            header("Модули", "Включай только то, чем пользуешься")
-            ForEach(IslandModule.allCases) { module in
-                HStack(spacing: 12) {
-                    Image(systemName: module.icon).frame(width: 25).foregroundStyle(model.accent)
+
+    @ViewBuilder private var motion: some View {
+        Section("Раскрытие") {
+            Toggle("Раскрывать при наведении", isOn: $model.hoverEnabled)
+            Picker("Стиль", selection: $model.motionStyle) { ForEach(MotionStyle.allCases) { Text($0.title).tag($0) } }
+            slider("Длительность", $model.animationDuration, 0.3...0.8, 0.02, String(format: "%.2f с", model.animationDuration))
+            slider("Задержка перед раскрытием", $model.openDelay, 0...0.6, 0.02, milliseconds(model.openDelay))
+            slider("Задержка перед сворачиванием", $model.closeDelay, 0.1...1.2, 0.05, milliseconds(model.closeDelay))
+            Toggle("Уменьшить движение", isOn: $model.reduceMotion)
+        } footer: {
+            Text("«Как в macOS» — пружина почти без отскока, как у системных панелей. Задержка перед раскрытием не даёт острову открываться, когда курсор просто проходит мимо.")
+        }
+        Section { Button("Показать раскрытие") { model.preview() } }
+    }
+
+    @ViewBuilder private var look: some View {
+        Section("Материал") {
+            Picker("Фон панели", selection: $model.glassStyle) { ForEach(GlassStyle.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
+            slider("Затемнение", $model.glassTint, 0...0.8, 0.05, "\(Int(model.glassTint * 100))%").disabled(model.glassStyle == .solid)
+            Toggle("Подсветка цветами обложки", isOn: $model.artworkGlow).disabled(model.glassStyle == .solid)
+            Toggle("Тень под панелью", isOn: $model.showShadow)
+        } footer: {
+            Text("Настоящий Liquid Glass доступен на macOS 26 и новее; на более старых версиях используется размытие.")
+        }
+        Section("Форма") {
+            slider("Ширина", $model.islandScale, 0.9...1.2, 0.05, "\(Int((model.islandScale * 100).rounded()))%")
+            slider("Скругление углов", $model.cornerRadius, 16...36, 1, "\(Int(model.cornerRadius)) pt")
+        }
+        Section("Цвет") { ColorPicker("Акцентный цвет", selection: $model.accent, supportsOpacity: false) }
+        Section { Button("Показать раскрытие") { model.preview() } }
+    }
+
+    @ViewBuilder private var notch: some View {
+        Section {
+            Picker("Слева от выреза", selection: $model.leftWing) { ForEach(LeftWing.allCases) { Text($0.title).tag($0) } }
+            Picker("Справа от выреза", selection: $model.rightWing) { ForEach(RightWing.allCases) { Text($0.title).tag($0) } }
+        } header: { Text("Закрытый остров") }
+        Section("Персонаж") {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
+                ForEach(Companion.all, id: \.self) { name in
+                    Button { model.character = name } label: {
+                        Text(Companion.emoji(name)).font(.system(size: 22)).frame(maxWidth: .infinity, minHeight: 40)
+                            .background(model.character == name ? model.accent.opacity(0.3) : .secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+                    }.buttonStyle(.plain).help(name)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var modules: some View {
+        Section { Toggle("Открывать последнюю вкладку", isOn: $model.rememberTab) }
+        Section {
+            ForEach(Array(model.moduleOrder.enumerated()), id: \.element) { index, module in
+                HStack(spacing: 10) {
+                    Image(systemName: module.icon).frame(width: 22).foregroundStyle(model.accent)
                     Text(module.rawValue)
                     Spacer()
+                    Button { model.move(module, by: -1) } label: { Image(systemName: "chevron.up") }.disabled(index == 0)
+                    Button { model.move(module, by: 1) } label: { Image(systemName: "chevron.down") }.disabled(index == model.moduleOrder.count - 1)
                     Toggle("", isOn: Binding(get: { model.enabledModules.contains(module) }, set: { _ in model.toggle(module) })).labelsHidden()
-                }.padding(.vertical, 5)
-                Divider().opacity(0.4)
+                }
+                .buttonStyle(.borderless)
             }
+        } header: { Text("Вкладки и их порядок") } footer: { Text("Включённые вкладки показываются в панели в этом порядке.") }
+    }
+
+    @ViewBuilder private var ai: some View {
+        Section {
+            Picker("Открывать сначала", selection: $model.aiProvider) { ForEach(AIProvider.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
+            HStack {
+                Button("Выйти из ChatGPT и Claude") { AIWebStore.signOut { signedOut = true } }
+                if signedOut { Text("Готово").foregroundStyle(.secondary) }
+            }
+        } footer: {
+            Text("Вход выполняется на сайте самого сервиса; Notch Studio не видит и не хранит пароль. Если вход через Google или Apple не открывается внутри панели, войдите по почте или откройте сервис в браузере кнопкой со значком Safari.")
         }
     }
-    private var appearance: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            header("Внешний вид", "Настрой стиль острова")
-            Picker("Тема", selection: $model.appearance) { ForEach(AppearanceMode.allCases) { Text($0.rawValue).tag($0) } }
-            ColorPicker("Акцентный цвет", selection: $model.accent)
-            Picker("Персонаж", selection: $model.character) { ForEach(Companion.all, id: \.self) { Text("\(Companion.emoji($0)) \($0)").tag($0) } }
-            Text("Доступно 25 персонажей. Выбранный персонаж виден слева от выреза, когда не играет музыка. Анимации персонажей пока не реализованы.").font(.footnote).foregroundStyle(.secondary)
-        }
-    }
-    private var permissions: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            header("Разрешения", "macOS запрашивает доступ только для соответствующих функций")
+
+    @ViewBuilder private var permissions: some View {
+        Section {
             permission("Автоматизация", "Запасной способ управления Apple Music и Spotify", "com.apple.preference.security?Privacy_Automation")
             permission("Запись экрана", "Снимок области экрана", "com.apple.preference.security?Privacy_ScreenCapture")
-            Text("Системные ограничения macOS нельзя безопасно обходить. Для Wi-Fi, VPN, per-app volume и некоторых плееров могут понадобиться дополнительные API или драйверы.").font(.footnote).foregroundStyle(.secondary)
+        } footer: {
+            Text("macOS спрашивает разрешение только когда функция впервые нужна.")
         }
     }
-    private func permission(_ title: String, _ detail: String, _ pane: String) -> some View { HStack { VStack(alignment: .leading, spacing: 3) { Text(title).font(.headline); Text(detail).font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("Открыть настройки") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:\(pane)")!) } }.padding(.vertical, 6) }
-    private func header(_ title: String, _ subtitle: String) -> some View { VStack(alignment: .leading, spacing: 4) { Text(title).font(.system(size: 26, weight: .bold)); Text(subtitle).foregroundStyle(.secondary) } }
-    private func icon(_ s: String) -> String { switch s { case "Общие": "gearshape"; case "Остров": "rectangle.topthird.inset.filled"; case "Модули": "square.grid.2x2"; case "Внешний вид": "paintpalette"; default: "hand.raised" } }
-    private func registerLoginItem() {
-        do { try SMAppService.mainApp.register(); loginMessage = "Автозапуск включён." }
-        catch { loginMessage = "Не удалось включить автозапуск: \(error.localizedDescription)" }
+
+    @ViewBuilder private var about: some View {
+        Section {
+            LabeledContent("Версия", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+            Link("Исходный код на GitHub", destination: URL(string: "https://github.com/Fckda55/d-iland")!)
+        } footer: {
+            Text("Музыка определяется через mediaremote-adapter (BSD 3-Clause, Jonas van den Berg). Погода — Open-Meteo.")
+        }
+    }
+
+    private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, _ step: Double, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack { Text(title); Spacer(); Text(label).monospacedDigit().foregroundStyle(.secondary) }
+            Slider(value: value, in: range, step: step)
+        }
+    }
+
+    private func milliseconds(_ seconds: Double) -> String { "\(Int((seconds * 1000).rounded())) мс" }
+
+    private func permission(_ title: String, _ detail: String, _ pane: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) { Text(title); Text(detail).font(.caption).foregroundStyle(.secondary) }
+            Spacer()
+            Button("Открыть") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:\(pane)")!) }
+        }
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            loginError = ""
+        } catch {
+            loginError = "Не получилось: \(error.localizedDescription)"
+        }
+        launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 }

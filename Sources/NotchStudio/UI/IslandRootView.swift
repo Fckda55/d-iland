@@ -5,38 +5,40 @@ import AppKit
 struct IslandRootView: View {
     let geometry: NotchGeometry
     @EnvironmentObject private var model: AppModel
-    @State private var aiProvider = AIProvider.gemini
     @Namespace private var tabs
 
     private var open: Bool { model.isExpanded }
     private var openSize: CGSize { geometry.expandedSize(bodyHeight: model.activeModule.bodyHeight, scale: model.islandScale) }
-    private var shape: NotchShape { NotchShape(ear: open ? 10 : 6, radius: open ? 30 : 11) }
+    private var shape: NotchShape { NotchShape(ear: open ? 10 : 6, radius: open ? CGFloat(model.cornerRadius) : 11) }
     private var spring: Animation? {
-        if model.reduceMotion { return nil }
-        // A little bounce on the way out, a calm return.
-        return open ? .spring(response: model.animationDuration, dampingFraction: 0.74) : .spring(response: model.animationDuration * 0.85, dampingFraction: 0.92)
+        model.reduceMotion ? nil : model.motionStyle.animation(opening: open, duration: model.animationDuration)
     }
+    private var swell: Bool { model.isHovering && !open && !model.reduceMotion }
 
     var body: some View {
         let size = open ? openSize : geometry.compactSize
         ZStack(alignment: .top) {
-            IslandBackground(open: open, shape: shape, notchHeight: geometry.notchHeight, artwork: model.activeModule == .music ? model.artwork : nil)
+            IslandBackground(open: open, shape: shape, notchHeight: geometry.notchHeight,
+                             artwork: model.activeModule == .music && model.artworkGlow ? model.artwork : nil,
+                             style: model.glassStyle, tint: model.glassTint)
             compactContent
                 .frame(width: geometry.compactSize.width, height: geometry.notchHeight)
                 .opacity(open ? 0 : 1)
-                .blur(radius: open ? 6 : 0)
+                .blur(radius: open ? 8 : 0)
                 .allowsHitTesting(!open)
             if open {
                 expandedContent
                     .frame(width: openSize.width, height: openSize.height, alignment: .top)
                     .transition(.asymmetric(
-                        insertion: .modifier(active: Reveal(progress: 0), identity: Reveal(progress: 1)).animation(model.reduceMotion ? nil : .spring(response: model.animationDuration, dampingFraction: 0.82).delay(0.06)),
-                        removal: .opacity.animation(.easeOut(duration: 0.12))))
+                        insertion: .modifier(active: Reveal(progress: 0), identity: Reveal(progress: 1)).animation(model.reduceMotion ? nil : .spring(response: model.animationDuration * 0.9, dampingFraction: 1).delay(model.animationDuration * 0.15)),
+                        removal: .modifier(active: Reveal(progress: 0), identity: Reveal(progress: 1)).animation(.easeIn(duration: 0.14))))
             }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
         .clipShape(shape)
-        .shadow(color: .black.opacity(open ? 0.35 : 0), radius: 16, y: 8)
+        .scaleEffect(x: swell ? 1.05 : 1, y: swell ? 1.14 : 1, anchor: .top)
+        .shadow(color: .black.opacity(open && model.showShadow ? 0.35 : 0), radius: 16, y: 8)
+        .animation(.spring(response: 0.32, dampingFraction: 0.72), value: swell)
         .animation(spring, value: open)
         .animation(spring, value: model.activeModule)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -48,14 +50,25 @@ struct IslandRootView: View {
     private var compactContent: some View {
         HStack(spacing: 0) {
             Group {
-                if let track = model.nowPlaying, track.playing { ArtworkView(image: model.artwork, size: 20, radius: 6) }
-                else { Text(Companion.emoji(model.character)).font(.system(size: 14)) }
+                switch model.leftWing {
+                case .auto:
+                    if model.nowPlaying?.playing == true { ArtworkView(image: model.artwork, size: 20, radius: 6) }
+                    else { Text(Companion.emoji(model.character)).font(.system(size: 14)) }
+                case .character: Text(Companion.emoji(model.character)).font(.system(size: 14))
+                case .none: Color.clear
+                }
             }.frame(width: NotchGeometry.wingWidth)
             Color.clear.frame(width: geometry.notchWidth)
             Group {
-                if model.timerRunning { Text(countdownText) }
-                else if model.nowPlaying?.playing == true { EqualizerBars(active: !model.reduceMotion && !open) }
-                else if model.batteryPercent > 0 { Text("\(model.batteryPercent)%").opacity(0.7) }
+                switch model.rightWing {
+                case .auto:
+                    if model.timerRunning { Text(countdownText) }
+                    else if model.nowPlaying?.playing == true { EqualizerBars(active: !model.reduceMotion && !open) }
+                    else if model.batteryPercent > 0 { Text("\(model.batteryPercent)%").opacity(0.7) }
+                case .battery: if model.batteryPercent > 0 { Text("\(model.batteryPercent)%").opacity(0.7) }
+                case .clock: Text(Date(), style: .time)
+                case .none: Color.clear
+                }
             }.font(.system(size: 10, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(.white).frame(width: NotchGeometry.wingWidth)
         }
         .contentShape(Rectangle())
@@ -82,6 +95,8 @@ struct IslandRootView: View {
 
             if model.activeModule == .music {
                 musicView
+            } else if model.activeModule == .ai {
+                aiView
             } else {
                 ScrollView { moduleBody.frame(maxWidth: .infinity, alignment: .leading) }.scrollIndicators(.never)
             }
@@ -191,13 +206,17 @@ struct IslandRootView: View {
     private var connectivityView: some View { VStack(spacing: 9) { systemTile("Wi-Fi", detail: model.wifiName, icon: "wifi") { model.openSystemSettings("com.apple.wifi") }; systemTile("Bluetooth", detail: "Устройства и наушники", icon: "dot.radiowaves.left.and.right") { model.openSystemSettings("com.apple.BluetoothSettings") }; systemTile("VPN", detail: "Сетевые подключения", icon: "network") { model.openSystemSettings("com.apple.Network-Settings.extension") } } }
     private var aiView: some View {
         VStack(spacing: 8) {
-            HStack {
-                Picker("Сервис", selection: $aiProvider) { ForEach(AIProvider.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
-                Button { NSWorkspace.shared.open(aiProvider.url) } label: { Image(systemName: "arrow.up.right.square") }.buttonStyle(.plain).foregroundStyle(model.accent)
+            HStack(spacing: 10) {
+                Picker("Сервис", selection: $model.aiProvider) { ForEach(AIProvider.allCases) { Text($0.rawValue).tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden()
+                Button { AIWebStore.reload(model.aiProvider) } label: { Image(systemName: "arrow.clockwise") }.help("Начать заново")
+                Button { NSWorkspace.shared.open(model.aiProvider.url) } label: { Image(systemName: "safari") }.help("Открыть в браузере")
             }
-            AIWebView(provider: aiProvider).frame(height: 205).clipShape(RoundedRectangle(cornerRadius: 12))
-            Text("Войдите в свой аккаунт в окне сервиса. Некоторые провайдеры могут запрещать авторизацию во встроенном браузере — тогда используйте кнопку открытия в браузере.").font(.system(size: 9)).foregroundStyle(.white.opacity(0.5))
-        }.padding(10).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+            .buttonStyle(BounceButtonStyle()).font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
+            AIWebView(provider: model.aiProvider)
+                .frame(height: 230)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
     }
     private var notesView: some View {
         VStack(spacing: 10) {

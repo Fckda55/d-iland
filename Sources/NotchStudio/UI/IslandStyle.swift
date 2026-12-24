@@ -28,18 +28,20 @@ struct NotchShape: Shape {
     }
 }
 
-/// Solid black when closed, to match the camera housing; Liquid Glass flowing out of it when open.
+/// Solid black when closed, to match the camera housing; glass flowing out of it when open.
 struct IslandBackground: View {
     let open: Bool
     let shape: NotchShape
     let notchHeight: CGFloat
     let artwork: NSImage?
+    let style: GlassStyle
+    let tint: Double
 
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                glass
-                if open, let artwork {
+                if style != .solid { glass }
+                if open, style != .solid, let artwork {
                     Image(nsImage: artwork).resizable().scaledToFill()
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .blur(radius: 40).opacity(0.28)
@@ -48,39 +50,39 @@ struct IslandBackground: View {
                 let edge = min(1, notchHeight / max(1, proxy.size.height))
                 LinearGradient(stops: [.init(color: .black, location: 0),
                                        .init(color: .black, location: edge * 0.9),
-                                       .init(color: .black.opacity(0.1), location: min(1, edge + 0.3)),
-                                       .init(color: .black.opacity(0.04), location: 1)],
+                                       .init(color: .black.opacity(tint), location: min(1, edge + 0.3)),
+                                       .init(color: .black.opacity(tint * 0.4), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                Color.black.opacity(open ? 0 : 1)
+                Color.black.opacity(open && style != .solid ? 0 : 1)
             }
         }
     }
 
     @ViewBuilder private var glass: some View {
-        if #available(macOS 26.0, *) {
-            Color.clear.glassEffect(.regular.tint(.black.opacity(0.1)), in: shape)
+        if style == .liquid, #available(macOS 26.0, *) {
+            Color.clear.glassEffect(.regular.tint(.black.opacity(tint)), in: shape)
         } else {
-            BehindWindowBlur()
+            BehindWindowBlur(material: style == .liquid ? .hudWindow : .fullScreenUI)
         }
     }
 }
 
-/// Closest look on macOS 14 and 15, which have no Liquid Glass.
+/// Plain blur: the frosted style, and Liquid Glass's stand-in on macOS 14 and 15.
 private struct BehindWindowBlur: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = .hudWindow
         view.blendingMode = .behindWindow
         view.state = .active
         return view
     }
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+    func updateNSView(_ view: NSVisualEffectView, context: Context) { view.material = material }
 }
 
 struct Reveal: ViewModifier {
     let progress: Double
     func body(content: Content) -> some View {
-        content.opacity(progress).scaleEffect(0.86 + 0.14 * progress, anchor: .top).offset(y: -14 * (1 - progress))
+        content.opacity(progress).blur(radius: 10 * (1 - progress)).scaleEffect(0.9 + 0.1 * progress, anchor: .top).offset(y: -10 * (1 - progress))
     }
 }
 

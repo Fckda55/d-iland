@@ -58,7 +58,7 @@ final class IslandWindowController {
 
         model.$isExpanded.removeDuplicates().dropFirst().receive(on: RunLoop.main)
             .sink { [weak self] expanded in
-                if expanded { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+                if expanded && AppModel.shared.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
                 else { self?.panel?.makeFirstResponder(nil) }
             }.store(in: &subscriptions)
         model.$islandScale.removeDuplicates().dropFirst().receive(on: RunLoop.main)
@@ -97,11 +97,13 @@ final class IslandWindowController {
         // The window is larger than the visible island, so let clicks through everywhere else.
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         if inside { model.openedManually = false }
+        let swelling = inside && !model.isExpanded && model.hoverEnabled
+        if model.isHovering != swelling { model.isHovering = swelling }
         guard model.hoverEnabled || model.isExpanded, inside != model.isExpanded, !model.openedManually else { hoverCandidateSince = nil; return }
         // Keep the panel open while typing or interacting with the embedded browser.
         if !inside && panel.isKeyWindow && (model.activeModule == .notes || model.activeModule == .ai) { hoverCandidateSince = nil; return }
         guard let since = hoverCandidateSince else { hoverCandidateSince = Date(); return }
-        if Date().timeIntervalSince(since) >= (inside ? 0.05 : 0.28) {
+        if Date().timeIntervalSince(since) >= (inside ? model.openDelay : model.closeDelay) {
             model.isExpanded = inside
             hoverCandidateSince = nil
         }
