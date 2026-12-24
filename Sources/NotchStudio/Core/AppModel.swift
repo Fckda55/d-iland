@@ -192,7 +192,7 @@ final class AppModel: ObservableObject {
 
     func mediaCommand(_ command: String) {
         guard !musicSource.isEmpty else { refreshMusic(); return }
-        appleScript("tell application \"\\(musicSource)\" to \\(command)")
+        appleScript("tell application \"\(musicSource)\" to \(command)")
         Task { try? await Task.sleep(nanoseconds: 350_000_000); refreshMusic() }
     }
 
