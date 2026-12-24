@@ -24,6 +24,7 @@ final class IslandWindowController {
     private var trackingTimer: Timer?
     private var subscriptions = Set<AnyCancellable>()
     private var geometry: NotchGeometry?
+    private var hoverCandidateSince: Date?
 
     private var targetScreen: NSScreen? {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens.first
@@ -82,12 +83,14 @@ final class IslandWindowController {
 
     private func resize(expanded: Bool) {
         guard let panel, let geometry else { return }
-        let frame = geometry.frame(expanded: expanded)
+        let model = AppModel.shared
+        let frame = geometry.frame(expanded: expanded, scale: model.islandScale)
         if AppModel.shared.reduceMotion {
             panel.setFrame(frame, display: true)
         } else {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.2
+                context.duration = model.animationDuration
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 panel.animator().setFrame(frame, display: true)
             }
         }
@@ -98,8 +101,15 @@ final class IslandWindowController {
         let model = AppModel.shared
         guard let panel, let geometry, model.hoverEnabled else { return }
         let inside = geometry.isHovering(NSEvent.mouseLocation, expanded: model.isExpanded)
-        // Do not collapse while the user is typing in notes or in an embedded web page.
-        if !inside && model.isExpanded && panel.isKeyWindow && (model.activeModule == .notes || model.activeModule == .ai) { return }
-        if model.isExpanded != inside { model.isExpanded = inside }
+        // Keep the panel open while typing or interacting with the embedded browser.
+        if !inside && model.isExpanded && panel.isKeyWindow && (model.activeModule == .notes || model.activeModule == .ai) { hoverCandidateSince = nil; return }
+        guard inside != model.isExpanded else { hoverCandidateSince = nil; return }
+        let now = Date()
+        if hoverCandidateSince == nil { hoverCandidateSince = now; return }
+        let dwell = inside ? 0.12 : 0.30
+        if now.timeIntervalSince(hoverCandidateSince!) >= dwell {
+            model.isExpanded = inside
+            hoverCandidateSince = nil
+        }
     }
 }
