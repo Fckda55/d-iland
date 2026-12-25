@@ -56,10 +56,7 @@ final class SpeechFeed: @unchecked Sendable {
             guard await AVCaptureDevice.requestAccess(for: .audio) else { throw SpeechProblem.microphone }
         }
         guard let (module, texts) = await Self.modules(for: language) else { throw SpeechProblem.language }
-        if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
-            await onDownload()
-            try await request.downloadAndInstall()
-        }
+        try await Self.install(module, language: language, onDownload: onDownload)
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else { throw SpeechProblem.language }
         let analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .userInitiated, modelRetention: .lingering))
         self.analyzer = analyzer
@@ -103,6 +100,27 @@ final class SpeechFeed: @unchecked Sendable {
             input.finish()
             try await analyzer.finalizeAndFinishThroughEndOfInput()
             await reader?.value
+        }
+    }
+
+    /// A model downloads only after its language is reserved for this app, and the app may hold just a few.
+    private static func install(_ module: any SpeechModule, language: String, onDownload: @escaping @MainActor () -> Void) async throws {
+        if await AssetInventory.status(forModules: [module]) == .installed { return }
+        await onDownload()
+        let code = String(language.prefix(2))
+        for held in await AssetInventory.reservedLocales where held.language.languageCode?.identifier != code {
+            if await AssetInventory.reservedLocales.count >= AssetInventory.maximumReservedLocales { _ = await AssetInventory.release(reservedLocale: held) }
+        }
+        let wanted = Locale(identifier: language)
+        var locale = await SpeechTranscriber.supportedLocale(equivalentTo: wanted)
+        if module is DictationTranscriber { locale = await DictationTranscriber.supportedLocale(equivalentTo: wanted) }
+        _ = try? await AssetInventory.reserve(locale: locale ?? wanted)
+        do {
+            try await AssetInventory.assetInstallationRequest(supporting: [module])?.downloadAndInstall()
+        } catch {
+            // The first request after reserving can fail while the system is still fetching its catalogue.
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            try await AssetInventory.assetInstallationRequest(supporting: [module])?.downloadAndInstall()
         }
     }
 

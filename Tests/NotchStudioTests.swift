@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import PDFKit
 @testable import NotchStudio
 
 final class NotchGeometryTests: XCTestCase {
@@ -194,5 +195,192 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(panel.canBecomeKey)
         let frame = NSRect(x: 0, y: 5000, width: 100, height: 40)
         XCTAssertEqual(panel.constrainFrameRect(frame, to: NSScreen.main), frame)
+    }
+}
+
+final class SwipeTests: XCTestCase {
+    func testHorizontalSwipeFiresOnceAndVerticalChangesVolume() {
+        var swipe = SwipeTracker()
+        XCTAssertNil(swipe.move(right: -10, up: 1))
+        XCTAssertNil(swipe.move(right: -20, up: 0))
+        XCTAssertEqual(swipe.move(right: -30, up: 0), .next)
+        XCTAssertNil(swipe.move(right: -80, up: 0))
+        swipe.begin()
+        _ = swipe.move(right: 10, up: 0)
+        XCTAssertEqual(swipe.move(right: 60, up: 0), .previous)
+        swipe.begin()
+        XCTAssertNil(swipe.move(right: 0, up: 10))
+        XCTAssertEqual(swipe.move(right: 5, up: 26), .volume(0.1))
+    }
+}
+
+final class LyricsTests: XCTestCase {
+    func testParsesTimestampsAndFindsTheCurrentLine() {
+        let lines = LRC.parse("[ar:Band]\n[00:10.50]First\n[00:20.00][01:00.00]Chorus\n[00:30.00]")
+        XCTAssertEqual(lines.map(\.time), [10.5, 20, 30, 60])
+        XCTAssertEqual(lines[3].text, "Chorus")
+        XCTAssertNil(LRC.index(at: 3, in: lines))
+        XCTAssertEqual(LRC.index(at: 25, in: lines), 1)
+    }
+
+    func testReadsArtistFromUploadTitles() {
+        let guesses = TrackGuess.candidates(title: "1oneam - need no one (prod. tdf)", artist: "love4you")
+        XCTAssertEqual(guesses[0].artist, "1oneam")
+        XCTAssertEqual(guesses[0].title, "need no one")
+        let plain = TrackGuess.candidates(title: "Get Lucky [Official Video]", artist: "Daft Punk - Topic")
+        XCTAssertEqual(plain.count, 1)
+        XCTAssertEqual(plain[0].artist, "Daft Punk")
+        XCTAssertEqual(plain[0].title, "Get Lucky")
+    }
+}
+
+final class PrompterTests: XCTestCase {
+    private let script = "Привет сегодня я покажу как сделал остров для ноутбука он понимает музыку и переводит видео на лету".split(separator: " ").map { VoiceMatcher.normalize(String($0)) }
+
+    func testFollowsTheVoice() {
+        XCTAssertEqual(VoiceMatcher.advance(script: script, from: 0, heard: ["Привет,", "сегодня"]), 2)
+        XCTAssertEqual(VoiceMatcher.advance(script: script, from: 2, heard: ["сегодня", "я", "покажу,", "как"]), 5)
+    }
+
+    func testIgnoresSpeechOutsideTheScriptAndNeverGoesBack() {
+        XCTAssertEqual(VoiceMatcher.advance(script: script, from: 5, heard: ["подождите", "секунду", "пожалуйста"]), 5)
+        XCTAssertEqual(VoiceMatcher.advance(script: script, from: 8, heard: ["Привет", "сегодня"]), 8)
+        // One short common word must not cause a jump across the text.
+        XCTAssertEqual(VoiceMatcher.advance(script: script, from: 3, heard: ["и"]), 3)
+    }
+
+    func testRecoversAfterASkippedPart() {
+        XCTAssertEqual(VoiceMatcher.advance(script: script, from: 2, heard: ["он", "понимает", "музыку"]), 12)
+    }
+
+    func testLayoutKeepsEveryWord() {
+        let text = "Раз два три четыре пять шесть семь восемь девять десять\nНовый абзац"
+        let layout = PrompterLayout(text: text, fontSize: 20, width: 200)
+        XCTAssertGreaterThan(layout.lines.count, 2)
+        XCTAssertEqual(layout.words.count, 12)
+        XCTAssertEqual(layout.line(atWord: 0), 0)
+        XCTAssertEqual(layout.line(atWord: 10), Double(layout.lines.count - 1))
+    }
+
+    func testLanguageOfTheScript() {
+        XCTAssertEqual(Prompter.language(of: "Привет, это проверка"), "ru-RU")
+        XCTAssertEqual(Prompter.language(of: "Привіт, це їжа"), "uk-UA")
+        XCTAssertEqual(Prompter.language(of: "Hello there"), "en-US")
+        XCTAssertEqual(Prompter.language(of: "Bună ziua, vă arăt"), "ro-RO")
+    }
+}
+
+final class AgentLogTests: XCTestCase {
+    private let call = #"{"type":"assistant","cwd":"/Users/a/site","entrypoint":"cli","message":{"stop_reason":"tool_use","content":[{"type":"tool_use","name":"Bash"}]}}"#
+    private let answer = #"{"type":"assistant","cwd":"/Users/a/site","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]}}"#
+    private let prompt = #"{"type":"user","cwd":"/Users/a/site","message":{"content":"do it"}}"#
+
+    func testClaudeStates() {
+        XCTAssertEqual(AgentLog.claude([answer, prompt], idle: 2)?.state, .working)
+        XCTAssertEqual(AgentLog.claude([prompt, call], idle: 2)?.state, .working)
+        XCTAssertEqual(AgentLog.claude([prompt, call], idle: 60)?.state, .waiting)
+        XCTAssertEqual(AgentLog.claude([prompt, answer, #"{"type":"system","subtype":"turn_duration"}"#], idle: 2)?.state, .done)
+        XCTAssertEqual(AgentLog.claude([prompt], idle: 2)?.project, "site")
+        XCTAssertNil(AgentLog.claude(["broken", "{}"], idle: 2))
+    }
+
+    func testCodexStates() {
+        let line = { (kind: String) in #"{"type":"event_msg","payload":{"type":"\#(kind)"}}"# }
+        XCTAssertEqual(AgentLog.codex([line("task_started"), line("token_count")], idle: 2), .working)
+        XCTAssertEqual(AgentLog.codex([line("task_started"), line("task_complete")], idle: 2), .done)
+        XCTAssertEqual(AgentLog.codex([line("function_call")], idle: 60), .waiting)
+    }
+}
+
+final class FileToolsTests: XCTestCase {
+    private var folder: URL!
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    override func tearDown() { try? FileManager.default.removeItem(at: folder) }
+
+    private func picture(_ name: String, transparent: Bool = false) throws -> URL {
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 900, pixelsHigh: 300, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        if !transparent { NSColor.white.setFill(); NSRect(x: 0, y: 0, width: 900, height: 300).fill() }
+        ("Invoice 1250" as NSString).draw(at: NSPoint(x: 60, y: 100), withAttributes: [.font: NSFont.systemFont(ofSize: 90), .foregroundColor: NSColor.black])
+        NSGraphicsContext.restoreGraphicsState()
+        let url = folder.appending(path: name)
+        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+        return url
+    }
+
+    func testResultsNeverOverwriteFiles() throws {
+        let source = folder.appending(path: "photo.png")
+        let first = FileTools.destination(for: source, suffix: "сжатое", ext: "jpg")
+        XCTAssertEqual(first.lastPathComponent, "photo сжатое.jpg")
+        try Data([1]).write(to: first)
+        XCTAssertEqual(FileTools.destination(for: source, suffix: "сжатое", ext: "jpg").lastPathComponent, "photo сжатое 2.jpg")
+    }
+
+    func testPDFJoinsPicturesAndDocuments() throws {
+        let one = try picture("one.png")
+        let made = try FileTools.pdf(from: [one, one])
+        XCTAssertEqual(PDFDocument(url: made)?.pageCount, 2)
+        XCTAssertEqual(PDFDocument(url: try FileTools.pdf(from: [made, one]))?.pageCount, 3)
+    }
+
+    func testReadsTextEvenOnTransparentPictures() throws {
+        XCTAssertTrue(try FileTools.text(in: picture("solid.png")).contains("1250"))
+        XCTAssertTrue(try FileTools.text(in: picture("clear.png", transparent: true)).contains("1250"))
+    }
+}
+
+@MainActor
+final class NewFeatureModelTests: XCTestCase {
+    private func freshDefaults() -> UserDefaults { UserDefaults(suiteName: "NotchStudioTests-\(UUID().uuidString)")! }
+
+    func testUpdateAddsNewTabsOnceAndRespectsTheirRemoval() {
+        let defaults = freshDefaults()
+        defaults.set(["Музыка", "Громкость"], forKey: "modules")
+        let updated = AppModel(defaults: defaults)
+        XCTAssertEqual(updated.enabledModules, [.music, .hud, .shelf, .subtitles, .prompter, .agents])
+        updated.toggle(.prompter)
+        XCTAssertFalse(AppModel(defaults: defaults).enabledModules.contains(.prompter))
+    }
+
+    func testCompanionMoods() {
+        func mood(playing: Bool = false, waiting: Bool = false, working: Bool = false, battery: Int = 80, charging: Bool = false, hour: Int = 14) -> CompanionMood {
+            .current(playing: playing, waiting: waiting, working: working, battery: battery, charging: charging, hour: hour)
+        }
+        XCTAssertEqual(mood(), .calm)
+        XCTAssertEqual(mood(playing: true, hour: 2), .dancing)
+        XCTAssertEqual(mood(playing: true, waiting: true), .alert)
+        XCTAssertEqual(mood(hour: 2), .sleeping)
+        XCTAssertEqual(mood(battery: 10), .tired)
+        XCTAssertEqual(mood(battery: 10, charging: true), .calm)
+    }
+
+    func testHistorySearchAndPersistence() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)/history.json")
+        let history = MusicHistory(file: file)
+        func track(_ title: String) throws -> FavoriteTrack { FavoriteTrack(try XCTUnwrap(NowPlaying(state: ["title": title, "artist": "Band"])), source: "Safari", artwork: nil) }
+        history.add(try track("Night Drive"))
+        history.add(try track("Night Drive"))
+        history.add(try track("Morning"))
+        XCTAssertEqual(history.items.map(\.track.title), ["Morning", "Night Drive"])
+        XCTAssertEqual(history.search("band drive").count, 1)
+        history.save()
+        XCTAssertEqual(MusicHistory(file: file).items.count, 2)
+    }
+
+    func testSubtitleTailCutsAtAWord() {
+        XCTAssertEqual(Subtitles.tail("коротко", limit: 20), "коротко")
+        XCTAssertEqual(Subtitles.tail("один два три четыре пять", limit: 12), "четыре пять")
+    }
+
+    func testBannersFitTheFixedWindow() {
+        let air = NotchGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1470, height: 956), safeTop: 32, leftArea: 642, rightArea: 643)
+        for banner in [IslandBanner.prompter, .subtitles("a"), .lyrics("a"), .hud(.volume(1)), .hud(.message(icon: "x", text: "a"))] {
+            XCTAssertTrue(air.windowFrame(scale: 0.9).contains(air.bannerFrame(banner.size)), banner.kind)
+            XCTAssertLessThanOrEqual(banner.size.width, IslandBanner.maxWidth)
+        }
     }
 }

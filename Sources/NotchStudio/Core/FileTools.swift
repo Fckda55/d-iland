@@ -71,8 +71,20 @@ enum FileTools {
         let wanted = ["ru-RU", "en-US", "uk-UA", "ro-RO"]
         let supported = (try? request.supportedRecognitionLanguages()) ?? []
         request.recognitionLanguages = wanted.filter(supported.contains)
-        try VNImageRequestHandler(cgImage: image).perform([request])
+        try VNImageRequestHandler(cgImage: onWhite(image)).perform([request])
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+    }
+
+    /// Dark text on a transparent picture is invisible to recognition until it has a background.
+    private static func onWhite(_ image: CGImage) -> CGImage {
+        guard ![.none, .noneSkipLast, .noneSkipFirst].contains(image.alphaInfo),
+              let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        let frame = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        context.setFillColor(.white)
+        context.fill(frame)
+        context.draw(image, in: frame)
+        return context.makeImage() ?? image
     }
 
     static func compress(_ url: URL) async throws -> URL {
