@@ -1,20 +1,23 @@
 import SwiftUI
 import ServiceManagement
+import Translation
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general = "Общие", motion = "Анимация", look = "Внешний вид", notch = "У выреза", modules = "Модули", ai = "ChatGPT и Claude", permissions = "Разрешения", about = "О программе"
+    case general = "Общие", motion = "Анимация", look = "Внешний вид", notch = "У выреза", modules = "Модули", music = "Музыка", subtitles = "Живой перевод", ai = "ChatGPT и Claude", permissions = "Разрешения", about = "О программе"
     var id: Self { self }
     var icon: String {
         switch self {
         case .general: "gearshape"; case .motion: "wand.and.stars"; case .look: "paintpalette"; case .notch: "rectangle.topthird.inset.filled"
-        case .modules: "square.grid.2x2"; case .ai: "sparkles"; case .permissions: "hand.raised"; case .about: "info.circle"
+        case .modules: "square.grid.2x2"; case .music: "music.note"; case .subtitles: "captions.bubble"; case .ai: "sparkles"; case .permissions: "hand.raised"; case .about: "info.circle"
         }
     }
 }
 
 struct SettingsRootView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var selected: SettingsSection? = .general
+    @ObservedObject private var subtitles = Subtitles.shared
+    @State private var packRequest = 0
+    @State private var confirmHistory = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError = ""
     @State private var signedOut = false
@@ -22,12 +25,12 @@ struct SettingsRootView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(SettingsSection.allCases, selection: $selected) { section in
+            List(SettingsSection.allCases, selection: $model.settingsSection) { section in
                 Label(section.rawValue, systemImage: section.icon).tag(section)
             }
             .navigationSplitViewColumnWidth(210)
         } detail: {
-            let section = selected ?? .general
+            let section = model.settingsSection ?? .general
             Form { content(section) }
                 .formStyle(.grouped)
                 .navigationTitle(section.rawValue)
@@ -42,6 +45,8 @@ struct SettingsRootView: View {
         case .look: look
         case .notch: notch
         case .modules: modules
+        case .music: music
+        case .subtitles: translation
         case .ai: ai
         case .permissions: permissions
         case .about: about
@@ -53,7 +58,8 @@ struct SettingsRootView: View {
             Toggle("Запускать при входе в систему", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
             if !loginError.isEmpty { Text(loginError).font(.caption).foregroundStyle(.red) }
             Toggle("Показывать поверх полноэкранных приложений", isOn: $model.showInFullScreen)
-            Toggle("Тактильный отклик трекпада при раскрытии", isOn: $model.haptics)
+            Toggle("Тактильный отклик трекпада", isOn: $model.haptics)
+            Toggle("Жесты: свайп меняет трек и громкость", isOn: $model.gesturesEnabled)
             Picker("Тема окна настроек", selection: $model.appearance) { ForEach(AppearanceMode.allCases) { Text($0.rawValue).tag($0) } }
         } footer: {
             Text("Notch Studio работает в фоне. Закрытие этого окна не выключает остров; выйти можно через значок в строке меню.")
@@ -136,7 +142,53 @@ struct SettingsRootView: View {
         } header: { Text("Вкладки и их порядок") } footer: { Text("Включённые вкладки показываются в панели в этом порядке.") }
     }
 
+    @ViewBuilder private var music: some View {
+        Section {
+            Toggle("Искать тексты песен", isOn: $model.lyricsEnabled)
+            Toggle("Показывать строку песни под вырезом", isOn: $model.lyricsUnderNotch).disabled(!model.lyricsEnabled)
+        } header: { Text("Текст песни") } footer: {
+            Text("Тексты берутся из открытой библиотеки LRCLIB. Туда отправляются только название и исполнитель трека.")
+        }
+        Section {
+            Toggle("Двигаться под настоящий звук", isOn: $model.reactToSound)
+        } header: { Text("Персонаж и полоски") } footer: {
+            Text("Нужно разрешение на запись системного звука. Звук только измеряется и нигде не сохраняется. Когда выключено, движение просто ритмичное.")
+        }
+        Section {
+            Toggle("Запоминать, что играло", isOn: $model.historyEnabled)
+            Button("Очистить историю…", role: .destructive) { confirmHistory = true }
+                .confirmationDialog("Удалить всю историю музыки? Избранное останется.", isPresented: $confirmHistory) {
+                    Button("Удалить", role: .destructive) { MusicHistory.shared.clear() }
+                }
+        } header: { Text("История") } footer: { Text("Хранится только на этом Mac, последние 1000 треков.") }
+    }
+
+    @ViewBuilder private var translation: some View {
+        Section {
+            Picker("Язык речи", selection: $subtitles.source) { ForEach(SpokenLanguage.sources) { Text($0.title).tag($0.id) } }
+            Picker("Переводить на", selection: $subtitles.target) { ForEach(SpokenLanguage.targets) { Text($0.title).tag($0.id) } }
+            LabeledContent("Языковой пакет") {
+                switch subtitles.pack {
+                case .ready: Label("Установлен", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                case .download: Button("Скачать") { packRequest += 1 }
+                case .unsupported: Text("Эта пара не поддерживается").foregroundStyle(.secondary)
+                case .unknown: ProgressView().controlSize(.small)
+                }
+            }
+        } footer: {
+            Text("Слушает любой звук Mac: видео, созвоны, подкасты. Речь распознаётся и переводится на самом Mac. Румынский macOS пока не переводит.")
+        }
+        .task { await subtitles.refreshPack() }
+        .modifier(PackDownloader(request: packRequest, source: subtitles.source, target: subtitles.target))
+        Section { Button(subtitles.isActive ? "Остановить перевод" : "Начать перевод") { subtitles.toggle() }.disabled(subtitles.pack != .ready) }
+    }
+
     @ViewBuilder private var ai: some View {
+        Section {
+            Toggle("Сообщать, когда ИИ закончил или ждёт вас", isOn: $model.agentAlerts)
+        } header: { Text("Статус ИИ") } footer: {
+            Text("Видит Claude Code и Codex на этом Mac, а также чаты во вкладке острова. Читается только их состояние, не переписка. Чаты в отдельном приложении Claude или в браузере остров не видит.")
+        }
         Section {
             Picker("Открывать сначала", selection: $model.aiProvider) { ForEach(AIProvider.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
             HStack {
@@ -151,6 +203,8 @@ struct SettingsRootView: View {
     @ViewBuilder private var permissions: some View {
         Section {
             permission("Автоматизация", "Запасной способ управления Apple Music и Spotify", "com.apple.preference.security?Privacy_Automation")
+            permission("Запись системного звука", "Живой перевод и движение под музыку", "com.apple.preference.security?Privacy_AudioCapture")
+            permission("Микрофон", "Суфлёр, который следует за голосом", "com.apple.preference.security?Privacy_Microphone")
             permission("Камера", "Зеркало; работает только пока открыта его вкладка", "com.apple.preference.security?Privacy_Camera")
             permission("Запись экрана", "Снимок области экрана", "com.apple.preference.security?Privacy_ScreenCapture")
         } footer: {
@@ -163,7 +217,7 @@ struct SettingsRootView: View {
             LabeledContent("Версия", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
             Link("Исходный код на GitHub", destination: URL(string: "https://github.com/Fckda55/d-iland")!)
         } footer: {
-            Text("Музыка определяется через mediaremote-adapter (BSD 3-Clause, Jonas van den Berg). Погода — Open-Meteo.")
+            Text("Музыка определяется через mediaremote-adapter (BSD 3-Clause, Jonas van den Berg). Погода — Open-Meteo. Тексты песен — LRCLIB.")
         }
     }
 
@@ -192,5 +246,41 @@ struct SettingsRootView: View {
             loginError = "Не получилось: \(error.localizedDescription)"
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+}
+
+/// Asks macOS to download a translation pack; the system shows its own confirmation.
+private struct PackDownloader: ViewModifier {
+    let request: Int
+    let source: String
+    let target: String
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) { content.modifier(Task15(request: request, source: source, target: target)) } else { content }
+    }
+
+    @available(macOS 15.0, *)
+    private struct Task15: ViewModifier {
+        let request: Int
+        let source: String
+        let target: String
+        @State private var configuration: TranslationSession.Configuration?
+
+        func body(content: Content) -> some View {
+            content
+                .translationTask(configuration) { session in
+                    try? await session.prepareTranslation()
+                    await Subtitles.shared.refreshPack()
+                }
+                .onChange(of: request) {
+                    if configuration == nil {
+                        configuration = .init(source: .init(identifier: String(source.prefix(2))), target: .init(identifier: String(target.prefix(2))))
+                    } else {
+                        configuration?.source = .init(identifier: String(source.prefix(2)))
+                        configuration?.target = .init(identifier: String(target.prefix(2)))
+                        configuration?.invalidate()
+                    }
+                }
+        }
     }
 }

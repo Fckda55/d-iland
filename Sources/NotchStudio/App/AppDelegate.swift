@@ -13,6 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Snapshotter.run(directory: URL(fileURLWithPath: arguments[index + 1]))
             return
         }
+        if let index = arguments.firstIndex(of: "--check"), arguments.count > index + 1 {
+            SelfCheck.run(Array(arguments[(index + 1)...]))
+            return
+        }
         AppModel.shared.startMonitoring()
         islandController = IslandWindowController()
         islandController?.show()
@@ -21,6 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: "Notch Studio")
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "Показать / скрыть панель", action: #selector(toggleIsland), keyEquivalent: "i"))
+        menu.addItem(NSMenuItem(title: "Живой перевод: включить / выключить", action: #selector(toggleSubtitles), keyEquivalent: "t"))
+        menu.addItem(NSMenuItem(title: "Суфлёр", action: #selector(openPrompter), keyEquivalent: "p"))
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Открыть настройки Notch Studio", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem(title: "Перезагрузить остров", action: #selector(reloadIsland), keyEquivalent: "r"))
         menu.addItem(.separator())
@@ -37,6 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.openedManually = !model.isExpanded
         model.isExpanded.toggle()
     }
+    @objc private func toggleSubtitles() { Subtitles.shared.toggle() }
+    @objc private func openPrompter() { AppModel.shared.open(.prompter) }
     @objc private func openSettings() { SettingsWindow.show() }
     @objc private func reloadIsland() { islandController?.show() }
     @objc private func quit() { NSApp.terminate(nil) }

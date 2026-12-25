@@ -54,8 +54,16 @@ struct NotchGeometry: Equatable {
     /// The window never changes size while animating; only its SwiftUI content moves.
     func windowFrame(scale: Double = 1) -> CGRect {
         let size = expandedSize(scale: scale)
-        return topCentered(CGSize(width: size.width + Self.windowMargin * 2, height: size.height + Self.windowMargin))
+        let width = max(size.width, IslandBanner.maxWidth)
+        return topCentered(CGSize(width: width + Self.windowMargin * 2, height: size.height + Self.windowMargin))
     }
+
+    /// The closed island grows sideways and down to hold a banner.
+    func closedSize(banner: CGSize?) -> CGSize {
+        CGSize(width: max(compactSize.width, banner?.width ?? 0), height: notchHeight + (banner?.height ?? 0))
+    }
+
+    func bannerFrame(_ banner: CGSize) -> CGRect { topCentered(closedSize(banner: banner)) }
 
     func isHovering(_ point: CGPoint, expanded: Bool, bodyHeight: CGFloat = maxBodyHeight, scale: Double = 1) -> Bool {
         // CGRect.contains excludes the max edge, and the pointer pushed to the top sits exactly on it.

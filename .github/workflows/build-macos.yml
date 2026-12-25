@@ -102,7 +102,7 @@ jobs:
           pkill -x "QuickTime Player" || true
           "$BIN" --snapshot "$PWD/snapshots" & SNAP=$!
           # A frozen interface must fail the build and show where it froze.
-          ( sleep 75; if kill -0 $SNAP 2>/dev/null; then ls snapshots; sample $SNAP 2 -file "$RUNNER_TEMP/hang.txt" >/dev/null 2>&1; echo "HANG STACK"; sed -n '/Call graph/,/Total number/p' "$RUNNER_TEMP/hang.txt" | sed -E 's/^[ +!:|]+//' | cut -c1-160 | head -150; sed -n '/Sort by top of stack/,/Binary Images/p' "$RUNNER_TEMP/hang.txt" | head -20; kill -9 $SNAP; fi ) &
+          ( sleep 110; if kill -0 $SNAP 2>/dev/null; then ls snapshots; sample $SNAP 2 -file "$RUNNER_TEMP/hang.txt" >/dev/null 2>&1; echo "HANG STACK"; sed -n '/Call graph/,/Total number/p' "$RUNNER_TEMP/hang.txt" | sed -E 's/^[ +!:|]+//' | cut -c1-160 | head -150; sed -n '/Sort by top of stack/,/Binary Images/p' "$RUNNER_TEMP/hang.txt" | head -20; kill -9 $SNAP; fi ) &
           wait $SNAP
           ls -la snapshots
           test -s snapshots/compact.png
@@ -154,7 +154,7 @@ jobs:
       - name: Publish or update the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v0.4.0
+          TAG: v0.5.0
         run: |
           set -euo pipefail
           NOTES="Notch Studio для Mac на Apple Silicon и Intel (macOS 14+). Сборка не нотаризована: после первого запуска откройте Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть». Собрано из коммита $GITHUB_SHA."
@@ -162,5 +162,5 @@ jobs:
             gh release upload "$TAG" dist/* --clobber -R "$GITHUB_REPOSITORY"
             gh release edit "$TAG" --notes "$NOTES" -R "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Notch Studio 0.4.0" --notes "$NOTES"
+            gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Notch Studio 0.5.0" --notes "$NOTES"
           fi

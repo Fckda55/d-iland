@@ -30,15 +30,61 @@ struct FileThumbnail: View {
     }
 }
 
-/// Files parked in the island: drag in, drag out, open, or send with AirDrop.
+/// Runs shelf actions so they survive the island closing.
+@MainActor
+final class ShelfTools: ObservableObject {
+    static let shared = ShelfTools()
+    @Published private(set) var busy: ShelfAction?
+    @Published private(set) var message = ""
+
+    func run(_ action: ShelfAction, on urls: [URL]) {
+        let urls = urls.filter(action.accepts)
+        guard busy == nil, !urls.isEmpty else { return }
+        busy = action
+        message = ""
+        Task {
+            var made: [URL] = []
+            var text: [String] = []
+            var problem: Error?
+            // A PDF joins all files; the other actions make one result per file.
+            for batch in action == .pdf ? [urls] : urls.map({ [$0] }) {
+                let url = batch[0]
+                do {
+                    switch action {
+                    case .cutout: made.append(try await Task.detached { try FileTools.cutout(url) }.value)
+                    case .text: text.append(try await Task.detached { try FileTools.text(in: url) }.value)
+                    case .compress: made.append(try await Task.detached { try await FileTools.compress(url) }.value)
+                    case .pdf: made.append(try await Task.detached { try FileTools.pdf(from: batch) }.value)
+                    }
+                } catch { problem = error }
+            }
+            if !text.isEmpty { AppModel.shared.copyClipboard(text.joined(separator: "\n\n")) }
+            AppModel.shared.shelf += made
+            busy = nil
+            if !text.isEmpty { message = "Текст скопирован" }
+            else if let last = made.last { message = action == .compress ? "\(size(urls)) → \(size(made))" : "Готово: \(last.lastPathComponent)" }
+            else { message = problem?.localizedDescription ?? "Не получилось" }
+            AppModel.shared.flash(.message(icon: made.isEmpty && text.isEmpty ? "exclamationmark.triangle.fill" : "checkmark.circle.fill", text: message), for: 2.5)
+        }
+    }
+
+    private func size(_ urls: [URL]) -> String { ByteCountFormatter.string(fromByteCount: Int64(urls.map(FileTools.size).reduce(0, +)), countStyle: .file) }
+}
+
+/// Files parked in the island: drag in, drag out, open, transform, or send with AirDrop.
 struct ShelfView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var tools = ShelfTools.shared
+    @State private var selected: Set<URL> = []
+
+    private var chosen: [URL] { let picked = model.shelf.filter(selected.contains); return picked.isEmpty ? model.shelf : picked }
 
     var body: some View {
         if model.shelf.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "tray.and.arrow.down").font(.system(size: 24, weight: .light))
-                Text("Перетащите файлы сюда").font(.system(size: 11))
+                Text("Перетащите сюда файл").font(.system(size: 12, weight: .medium))
+                Text("Уберу фон с фото, вытащу текст, сожму или сделаю PDF").font(.system(size: 10))
             }
             .foregroundStyle(.white.opacity(0.55))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -47,12 +93,19 @@ struct ShelfView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) { ForEach(model.shelf, id: \.self) { tile($0) } }
                 }.scrollIndicators(.never)
-                HStack(spacing: 8) {
-                    action("AirDrop", "dot.radiowaves.left.and.right") {
-                        NSSharingService(named: .sendViaAirDrop)?.perform(withItems: model.shelf)
+                HStack(spacing: 6) {
+                    ForEach(ShelfAction.allCases) { action in
+                        chip(action.title, action.icon, busy: tools.busy == action) { tools.run(action, on: chosen) }
+                            .disabled(tools.busy != nil || !chosen.contains(where: action.accepts))
+                            .opacity(chosen.contains(where: action.accepts) ? 1 : 0.35)
                     }
-                    action("Очистить", "xmark") { model.shelf = [] }
+                    chip("AirDrop", "dot.radiowaves.left.and.right") { NSSharingService(named: .sendViaAirDrop)?.perform(withItems: chosen) }
                 }
+                HStack {
+                    Text(tools.message.isEmpty ? (selected.isEmpty ? "Действие применится ко всем файлам" : "Выбрано: \(chosen.count)") : tools.message).lineLimit(1)
+                    Spacer()
+                    Button("Очистить полку") { model.shelf = []; selected = [] }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.8))
+                }.font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
             }
         }
     }
@@ -62,23 +115,28 @@ struct ShelfView: View {
             FileThumbnail(url: url)
             Text(url.lastPathComponent).font(.system(size: 9)).foregroundStyle(.white.opacity(0.8)).lineLimit(2).multilineTextAlignment(.center)
         }
-        .frame(width: 78, height: 88)
-        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 4)
+        .frame(width: 80, height: 88)
+        .background(.white.opacity(selected.contains(url) ? 0.24 : 0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contentShape(Rectangle())
         .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
-        .onTapGesture { NSWorkspace.shared.open(url) }
+        .onTapGesture(count: 2) { NSWorkspace.shared.open(url) }
+        .onTapGesture { if selected.contains(url) { selected.remove(url) } else { selected.insert(url) } }
         .contextMenu {
             Button("Открыть") { NSWorkspace.shared.open(url) }
             Button("Показать в Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-            Button("Убрать с полки") { model.shelf.removeAll { $0 == url } }
+            Button("Убрать с полки") { model.shelf.removeAll { $0 == url }; selected.remove(url) }
         }
-        .help(url.lastPathComponent)
+        .help("Клик — выбрать, двойной клик — открыть")
     }
 
-    private func action(_ title: String, _ icon: String, _ run: @escaping () -> Void) -> some View {
+    private func chip(_ title: String, _ icon: String, busy: Bool = false, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Label(title, systemImage: icon).font(.system(size: 11, weight: .medium)).frame(maxWidth: .infinity, minHeight: 28)
-                .background(.white.opacity(0.12), in: Capsule())
+            VStack(spacing: 3) {
+                if busy { ProgressView().controlSize(.small).frame(height: 14) } else { Image(systemName: icon).font(.system(size: 12)).frame(height: 14) }
+                Text(title).font(.system(size: 9, weight: .medium))
+            }
+            .frame(maxWidth: .infinity, minHeight: 38).background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous)).contentShape(Rectangle())
         }.buttonStyle(BounceButtonStyle()).foregroundStyle(.white)
     }
 }

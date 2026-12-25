@@ -25,6 +25,8 @@ final class IslandWindowController {
     private var subscriptions = Set<AnyCancellable>()
     private var geometry: NotchGeometry?
     private var hoverCandidateSince: Date?
+    private var scrollMonitor: Any?
+    private var swipe = SwipeTracker()
 
     private var targetScreen: NSScreen? {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens.first
@@ -80,6 +82,9 @@ final class IslandWindowController {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.show() }.store(in: &subscriptions)
 
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            MainActor.assumeIsolated { self?.handleScroll(event) == true } ? nil : event
+        }
         trackingTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.updateHoverState() }
         }
@@ -88,6 +93,8 @@ final class IslandWindowController {
     private func tearDown() {
         trackingTimer?.invalidate()
         trackingTimer = nil
+        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        scrollMonitor = nil
         subscriptions.removeAll()
         panel?.close()
         panel = nil
@@ -97,9 +104,35 @@ final class IslandWindowController {
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, show ? .fullScreenAuxiliary : .fullScreenNone]
     }
 
+    /// Swipes work on the closed island, beside the camera when open, and anywhere on the player.
+    private func handleScroll(_ event: NSEvent) -> Bool {
+        let model = AppModel.shared
+        guard model.gesturesEnabled, let panel, event.window === panel, let geometry, !Prompter.shared.isRunning else { return false }
+        let inHeader = NSEvent.mouseLocation.y > geometry.screenFrame.maxY - geometry.notchHeight
+        let onPlayer = model.activeModule == .music && (model.musicPage == .player || model.musicPage == .cover)
+        guard !model.isExpanded || inHeader || onPlayer else { return false }
+        guard event.momentumPhase.isEmpty else { return true }
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin) { swipe.begin() }
+        let scale = event.hasPreciseScrollingDeltas ? 1.0 : 10
+        // With natural scrolling the content follows the fingers, so its direction is theirs.
+        let direction = event.isDirectionInvertedFromDevice ? 1.0 : -1.0
+        if let action = swipe.move(right: event.scrollingDeltaX * scale * direction, up: -event.scrollingDeltaY * scale * direction) { model.perform(action) }
+        return true
+    }
+
     private func updateHoverState() {
         let model = AppModel.shared
         guard let panel, let geometry else { return }
+        let prompter = Prompter.shared
+        if prompter.isRunning && !model.isExpanded {
+            // While reading, hovering shows the prompter's controls instead of opening the island.
+            let inside = geometry.bannerFrame(Prompter.size).contains(NSEvent.mouseLocation)
+            if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+            if prompter.controlsVisible != inside { prompter.controlsVisible = inside }
+            if model.isHovering { model.isHovering = false }
+            hoverCandidateSince = nil
+            return
+        }
         let inside = geometry.isHovering(NSEvent.mouseLocation, expanded: model.isExpanded,
                                          bodyHeight: model.openBodyHeight, scale: model.islandScale)
         // The window is larger than the visible island, so let clicks through everywhere else.
@@ -109,7 +142,7 @@ final class IslandWindowController {
         if model.isHovering != swelling { model.isHovering = swelling }
         guard model.hoverEnabled || model.isExpanded, inside != model.isExpanded, !model.openedManually else { hoverCandidateSince = nil; return }
         // Keep the panel open while typing or interacting with the embedded browser.
-        if !inside && panel.isKeyWindow && (model.activeModule == .notes || model.activeModule == .ai) { hoverCandidateSince = nil; return }
+        if !inside && panel.isKeyWindow && (panel.firstResponder is NSTextView || model.activeModule == .ai) { hoverCandidateSince = nil; return }
         guard let since = hoverCandidateSince else { hoverCandidateSince = Date(); return }
         if Date().timeIntervalSince(since) >= (inside ? model.openDelay : model.closeDelay) {
             model.isExpanded = inside

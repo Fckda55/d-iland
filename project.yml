@@ -6,7 +6,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "0.4.0"
+    MARKETING_VERSION: "0.5.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   NotchStudio:
@@ -23,6 +23,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.utilities
+        NSAudioCaptureUsageDescription: Notch Studio слушает звук Mac, чтобы показывать живой перевод и двигаться под музыку. Звук не сохраняется.
+        NSMicrophoneUsageDescription: Суфлёр слушает ваш голос, чтобы прокручивать текст вместе с речью. Звук не сохраняется.
+        NSSpeechRecognitionUsageDescription: Речь распознаётся на этом Mac для живого перевода и суфлёра.
         NSCameraUsageDescription: Notch Studio показывает камеру как зеркало, пока открыта эта вкладка. Ничего не записывается.
         NSAppleEventsUsageDescription: Notch Studio показывает текущий трек и управляет воспроизведением в Apple Music и Spotify.
     settings:

@@ -112,16 +112,17 @@ struct ArtworkView: View {
     }
 }
 
-/// Decorative motion while something plays; it does not analyse the sound.
+/// Moves to the real sound when that is allowed in settings, otherwise decoratively.
 struct EqualizerBars: View {
     let active: Bool
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !active)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
+            let measured = active ? SoundPulse.shared.levels : nil
             HStack(spacing: 2) {
                 ForEach(0..<4, id: \.self) { index in
                     let phase = Double(index)
-                    let wave = abs(sin(time * (3.1 + phase * 0.7) + phase * 1.9)) * 0.7 + abs(sin(time * 5.3 + phase)) * 0.3
+                    let wave = measured?[index] ?? abs(sin(time * (3.1 + phase * 0.7) + phase * 1.9)) * 0.7 + abs(sin(time * 5.3 + phase)) * 0.3
                     Capsule().fill(.white.opacity(0.9)).frame(width: 2.5, height: active ? 3 + 11 * wave : 3)
                 }
             }

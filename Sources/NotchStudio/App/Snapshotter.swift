@@ -25,7 +25,8 @@ enum Snapshotter {
             model.isExpanded = true
             model.activeModule = .music
             model.toggleFavorite()
-            model.musicPage = .favorites
+            model.libraryTab = .favorites
+            model.musicPage = .library
             await save(island, directory, "expanded-favorites")
             model.musicPage = .cover
             await save(island, directory, "expanded-cover")
@@ -34,6 +35,27 @@ enum Snapshotter {
             model.shelf = [URL(fileURLWithPath: "/System/Applications/Music.app"), URL(fileURLWithPath: "/System/Applications/Notes.app")]
             model.activeModule = .shelf
             await save(island, directory, "expanded-shelf")
+            Lyrics.shared.loadSample()
+            Subtitles.shared.loadSample()
+            AgentMonitor.shared.loadSample()
+            model.activeModule = .music
+            model.musicPage = .lyrics
+            await save(island, directory, "expanded-lyrics")
+            for (module, name) in [(IslandModule.subtitles, "subtitles"), (.prompter, "prompter"), (.agents, "agents"), (.characters, "characters")] {
+                model.activeModule = module
+                await save(island, directory, "expanded-\(name)")
+            }
+            model.isExpanded = false
+            await save(island, directory, "banner-subtitles")
+            Subtitles.shared.stop()
+            AgentMonitor.shared.apply([])
+            await save(island, directory, "banner-lyrics")
+            model.flash(.volume(0.6), for: 4)
+            await save(island, directory, "banner-volume")
+            Prompter.shared.loadSample()
+            await save(island, directory, "banner-prompter")
+            Prompter.shared.stop()
+            model.isExpanded = true
             for (module, name) in [(IslandModule.music, "music"), (.weather, "weather"), (.notes, "notes"), (.clipboard, "clipboard")] {
                 model.activeModule = module
                 await save(island, directory, "expanded-\(name)")
@@ -61,7 +83,7 @@ enum Snapshotter {
     }
 
     private static func save(_ window: NSWindow, _ directory: URL, _ name: String) async {
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        try? await Task.sleep(nanoseconds: 1_100_000_000)
         // The view's own drawing has no glass; the screen capture shows the composited result.
         if let host = window.contentView, let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
             host.cacheDisplay(in: host.bounds, to: rep)
@@ -71,7 +93,7 @@ enum Snapshotter {
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         capture.arguments = ["-x", directory.appendingPathComponent("screen-\(name).png").path]
         try? capture.run()
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        try? await Task.sleep(nanoseconds: 900_000_000)
     }
 
     private static func sampleArtwork() -> String {

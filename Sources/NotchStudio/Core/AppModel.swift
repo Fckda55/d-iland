@@ -43,9 +43,16 @@ final class AppModel: ObservableObject {
         didSet { defaults.set(try? JSONEncoder().encode(favorites), forKey: "favorites") }
     }
     @Published var musicPage: MusicPage = .player
+    @Published var libraryTab = LibraryTab.favorites
     /// A new track briefly shows its name under the closed island.
     @Published private(set) var announcing = false
     @Published var announceTracks: Bool { didSet { defaults.set(announceTracks, forKey: "announceTracks") } }
+    @Published var lyricsEnabled: Bool { didSet { defaults.set(lyricsEnabled, forKey: "lyrics"); syncMusicExtras() } }
+    @Published var lyricsUnderNotch: Bool { didSet { defaults.set(lyricsUnderNotch, forKey: "lyricsUnderNotch") } }
+    @Published var historyEnabled: Bool { didSet { defaults.set(historyEnabled, forKey: "history") } }
+    @Published var reactToSound: Bool { didSet { defaults.set(reactToSound, forKey: "reactToSound"); syncMusicExtras() } }
+    @Published var gesturesEnabled: Bool { didSet { defaults.set(gesturesEnabled, forKey: "gestures") } }
+    @Published var agentAlerts: Bool { didSet { defaults.set(agentAlerts, forKey: "agentAlerts") } }
     @Published var shelf: [URL] { didSet { defaults.set(shelf.map(\.path), forKey: "shelf") } }
     private var announcement: Task<Void, Never>?
     @Published var activeModule: IslandModule {
@@ -66,7 +73,12 @@ final class AppModel: ObservableObject {
     @Published var weatherFailed = false
     @Published var timerSeconds = 0
     @Published var timerRunning = false
-    @Published private(set) var nowPlaying: NowPlaying?
+    @Published private(set) var nowPlaying: NowPlaying? { didSet { syncMusicExtras() } }
+    /// A short message or volume bar shown under the closed island.
+    @Published private(set) var hud: IslandHUD?
+    @Published var settingsSection: SettingsSection? = .general
+    private var hudTask: Task<Void, Never>?
+    private var historyTask: Task<Void, Never>?
     @Published private(set) var artwork: NSImage?
     @Published private(set) var musicSource = ""
     @Published var systemVolume = 50.0
@@ -74,7 +86,7 @@ final class AppModel: ObservableObject {
     /// Opened from the menu or settings: stay open until the pointer has visited the island.
     var openedManually = false
 
-    static let defaultModules: Set<IslandModule> = [.music, .weather, .shelf, .clipboard, .notes, .ai]
+    static let defaultModules: Set<IslandModule> = [.music, .weather, .shelf, .clipboard, .notes, .ai, .subtitles, .prompter, .agents]
     static let defaultAccent = Color(red: 0.28, green: 0.72, blue: 1)
     private var adapter: MediaAdapter?
     private var countdown: Timer?
@@ -84,7 +96,7 @@ final class AppModel: ObservableObject {
     /// Height of the open island for the current tab.
     var openBodyHeight: CGFloat {
         guard activeModule == .music else { return activeModule.bodyHeight }
-        switch musicPage { case .player: return activeModule.bodyHeight; case .favorites: return 284; case .cover: return 316 }
+        switch musicPage { case .player: return activeModule.bodyHeight; case .library: return 300; case .cover, .lyrics: return 316 }
     }
 
     func addToShelf(_ urls: [URL]) {
@@ -92,6 +104,13 @@ final class AppModel: ObservableObject {
         for url in urls where url.isFileURL && !updated.contains(url) { updated.append(url) }
         shelf = updated
         revealShelf()
+    }
+
+    func open(_ module: IslandModule) {
+        enabledModules.insert(module)
+        activeModule = module
+        openedManually = true
+        isExpanded = true
     }
 
     func revealShelf() {
@@ -129,6 +148,15 @@ final class AppModel: ObservableObject {
         if item.commands.contains(MediaCommand.like) { adapter?.send(MediaCommand.like) }
     }
 
+    /// Likes a track from the history, or takes the like back.
+    func toggleFavorite(_ track: FavoriteTrack) {
+        if let index = favorites.firstIndex(where: { $0.title == track.title && $0.artist == track.artist }) { favorites.remove(at: index); return }
+        var copy = track
+        copy.id = UUID()
+        copy.added = Date()
+        favorites.insert(copy, at: 0)
+    }
+
     func removeFavorite(_ track: FavoriteTrack) { favorites.removeAll { $0.id == track.id } }
 
     var visibleModules: [IslandModule] { moduleOrder.filter(enabledModules.contains) }
@@ -138,7 +166,14 @@ final class AppModel: ObservableObject {
         let d = defaults
         accent = Color(hex: d.string(forKey: "accent") ?? "") ?? Self.defaultAccent
         appearance = Self.option(d, "appearance", .dark)
-        enabledModules = d.stringArray(forKey: "modules").map { Set($0.compactMap(IslandModule.init(stored:))) } ?? Self.defaultModules
+        // Tabs added by an update appear once; after that the person's own choice stands.
+        var enabled = d.stringArray(forKey: "modules").map { Set($0.compactMap(IslandModule.init(stored:))) } ?? Self.defaultModules
+        let known = d.stringArray(forKey: "knownModules").map { Set($0.compactMap(IslandModule.init(stored:))) }
+            ?? Set(IslandModule.allCases).subtracting([.shelf, .subtitles, .prompter, .agents])
+        enabled.formUnion(Self.defaultModules.subtracting(known))
+        enabledModules = enabled
+        d.set(enabled.map(\.rawValue), forKey: "modules")
+        d.set(IslandModule.allCases.map(\.rawValue), forKey: "knownModules")
         let saved = (d.stringArray(forKey: "moduleOrder") ?? []).compactMap(IslandModule.init(stored:))
         moduleOrder = saved + IslandModule.allCases.filter { !saved.contains($0) }
         hoverEnabled = Self.flag(d, "hover", true)
@@ -162,6 +197,12 @@ final class AppModel: ObservableObject {
         aiProvider = Self.option(d, "aiProvider", .chatGPT)
         notes = d.string(forKey: "notes") ?? ""
         announceTracks = Self.flag(d, "announceTracks", true)
+        lyricsEnabled = Self.flag(d, "lyrics", true)
+        lyricsUnderNotch = Self.flag(d, "lyricsUnderNotch", true)
+        historyEnabled = Self.flag(d, "history", true)
+        reactToSound = Self.flag(d, "reactToSound", false)
+        gesturesEnabled = Self.flag(d, "gestures", true)
+        agentAlerts = Self.flag(d, "agentAlerts", true)
         shelf = (d.stringArray(forKey: "shelf") ?? []).filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
         favorites = d.data(forKey: "favorites").flatMap { try? JSONDecoder().decode([FavoriteTrack].self, from: $0) } ?? []
         let remembered = Self.flag(d, "rememberTab", true) ? d.string(forKey: "activeModule").flatMap(IslandModule.init(stored:)) : nil
@@ -182,7 +223,7 @@ final class AppModel: ObservableObject {
         accent = Self.defaultAccent; appearance = .dark; moduleOrder = IslandModule.allCases; enabledModules = Self.defaultModules
         hoverEnabled = true; reduceMotion = false; islandScale = 1; animationDuration = 0.5; openDelay = 0.12; closeDelay = 0.35
         motionStyle = .mac; glassStyle = .liquid; glassTint = 0.1; cornerRadius = 30; showShadow = true; artworkGlow = true
-        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; announceTracks = true; showInFullScreen = true; character = "Eyes"; aiProvider = .chatGPT
+        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; announceTracks = true; lyricsEnabled = true; lyricsUnderNotch = true; historyEnabled = true; reactToSound = false; gesturesEnabled = true; agentAlerts = true; showInFullScreen = true; character = "Eyes"; aiProvider = .chatGPT
     }
 
     func move(_ module: IslandModule, by offset: Int) {
@@ -212,6 +253,8 @@ final class AppModel: ObservableObject {
         schedule(every: 3) { if $0.adapter == nil { $0.refreshMusicWithAppleScript() } }
         schedule(every: 1.2) { $0.captureClipboard() }
         schedule(every: 900) { $0.loadWeather() }
+        AgentMonitor.shared.start()
+        Task { await Subtitles.shared.refreshPack() }
     }
 
     private func schedule(every interval: TimeInterval, _ action: @escaping @MainActor (AppModel) -> Void) {
@@ -325,7 +368,51 @@ final class AppModel: ObservableObject {
         })
     }
 
-    func stopMusic() { adapter?.stop() }
+    func stopMusic() { adapter?.stop(); MusicHistory.shared.save() }
+
+    /// Lyrics, history and sound measuring follow the player. Skipped before monitoring starts, so tests stay offline.
+    private func syncMusicExtras() {
+        guard !pollers.isEmpty else { return }
+        Lyrics.shared.update(for: nowPlaying, enabled: lyricsEnabled)
+        if reactToSound, nowPlaying?.playing == true { SoundPulse.shared.start() } else { SoundPulse.shared.stop() }
+        historyTask?.cancel()
+        guard historyEnabled, let track = nowPlaying, track.playing else { return }
+        historyTask = Task {
+            // Tracks skipped within a few seconds are not worth remembering.
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            if !Task.isCancelled { MusicHistory.shared.add(FavoriteTrack(track, source: musicSource, artwork: artwork)) }
+        }
+    }
+
+    func flash(_ hud: IslandHUD, for seconds: Double = 1.4) {
+        self.hud = hud
+        hudTask?.cancel()
+        hudTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            if !Task.isCancelled { self.hud = nil }
+        }
+    }
+
+    func perform(_ action: SwipeTracker.Action) {
+        switch action {
+        case .next, .previous:
+            guard nowPlaying != nil else { return }
+            media(action == .next ? .next : .previous)
+            flash(.message(icon: action == .next ? "forward.fill" : "backward.fill", text: action == .next ? "Следующий" : "Предыдущий"), for: 0.9)
+            if haptics { NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now) }
+        case .volume(let change):
+            guard let level = SystemVolume.value else { return }
+            let next = max(0, min(1, Double(level) + change))
+            SystemVolume.value = Float(next)
+            systemVolume = next * 100
+            flash(.volume(next))
+        }
+    }
+
+    var companionMood: CompanionMood {
+        CompanionMood.current(playing: nowPlaying?.playing == true, waiting: AgentMonitor.shared.waiting, working: AgentMonitor.shared.working,
+                              battery: batteryPercent, charging: isCharging, hour: Calendar.current.component(.hour, from: Date()))
+    }
 
     func show(_ item: NowPlaying?) {
         if item?.artwork != nowPlaying?.artwork { artwork = item?.artwork.flatMap(NSImage.init(data:)) }
@@ -370,15 +457,12 @@ final class AppModel: ObservableObject {
     func seek(to seconds: Double) { adapter?.seek(to: seconds) }
 
     func refreshVolume() {
-        var error: NSDictionary?
-        let result = NSAppleScript(source: "output volume of (get volume settings)")?.executeAndReturnError(&error)
-        if error == nil, let result { systemVolume = Double(result.int32Value) }
+        if let level = SystemVolume.value { systemVolume = Double(level) * 100 }
     }
 
     func setSystemVolume(_ value: Double) {
-        let v = max(0, min(100, Int(value)))
-        appleScript("set volume output volume \(v)")
-        systemVolume = Double(v)
+        systemVolume = max(0, min(100, value))
+        SystemVolume.value = Float(systemVolume / 100)
     }
 
     func startTimer(seconds: Int = 300) {
@@ -413,7 +497,11 @@ final class AppModel: ObservableObject {
     }
 }
 
-enum MusicPage { case player, cover, favorites }
+enum LibraryTab: String, CaseIterable, Identifiable { case favorites = "Избранное", history = "История"; var id: Self { self } }
+
+enum MusicPage { case player, cover, lyrics, library }
+
+enum IslandHUD: Equatable { case volume(Double), message(icon: String, text: String) }
 
 struct FavoriteTrack: Codable, Identifiable, Equatable {
     var id = UUID()
@@ -477,9 +565,9 @@ enum LeftWing: String, CaseIterable, Identifiable {
 }
 
 enum RightWing: String, CaseIterable, Identifiable {
-    case auto, battery, clock, none
+    case auto, battery, clock, character, none
     var id: Self { self }
-    var title: String { switch self { case .auto: "Таймер, музыка или батарея"; case .battery: "Батарея"; case .clock: "Часы"; case .none: "Ничего" } }
+    var title: String { switch self { case .auto: "Главное сейчас: таймер, ИИ, музыка, батарея"; case .battery: "Батарея"; case .clock: "Часы"; case .character: "Персонаж"; case .none: "Ничего" } }
 }
 
 enum AppearanceMode: String, CaseIterable, Identifiable {
@@ -488,7 +576,7 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
 }
 
 enum IslandModule: String, CaseIterable, Identifiable {
-    case music = "Музыка", weather = "Погода", calendar = "Календарь", shelf = "Файловая полка", mirror = "Камера-зеркало", battery = "Батарея", hud = "Громкость", clipboard = "Буфер обмена", ai = "ChatGPT и Claude", screenshots = "Снимок экрана", screenRecording = "Запись экрана", connectivity = "Wi-Fi / Bluetooth / VPN", developer = "Терминал", notes = "Заметки и таймер", characters = "Персонажи", menuBar = "Универсальный доступ"
+    case music = "Музыка", weather = "Погода", calendar = "Календарь", shelf = "Файловая полка", mirror = "Камера-зеркало", battery = "Батарея", hud = "Громкость", clipboard = "Буфер обмена", ai = "ChatGPT и Claude", screenshots = "Снимок экрана", screenRecording = "Запись экрана", connectivity = "Wi-Fi / Bluetooth / VPN", developer = "Терминал", notes = "Заметки и таймер", characters = "Персонажи", menuBar = "Универсальный доступ", subtitles = "Живой перевод", prompter = "Суфлёр", agents = "Статус ИИ"
     var id: String { rawValue }
     /// Reads saved names, including ones used by earlier versions.
     init?(stored: String) {
@@ -499,7 +587,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
     var bodyHeight: CGFloat {
         switch self {
         case .music: 184; case .weather: 228; case .ai: 330; case .characters: 280
-        case .shelf: 206; case .mirror: 260
+        case .shelf: 212; case .subtitles, .prompter: 272; case .agents: 204; case .mirror: 260
         case .notes, .clipboard, .connectivity: 236
         default: 134
         }
@@ -510,6 +598,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
         case .mirror: "camera"; case .battery: "battery.100"; case .hud: "speaker.wave.2"; case .clipboard: "doc.on.clipboard"
         case .ai: "sparkles"; case .screenshots: "viewfinder"; case .screenRecording: "record.circle"; case .connectivity: "wifi"
         case .developer: "terminal"; case .notes: "note.text"; case .characters: "eyes"; case .menuBar: "menubar.rectangle"
+        case .subtitles: "captions.bubble"; case .prompter: "text.viewfinder"; case .agents: "cpu"
         }
     }
 }

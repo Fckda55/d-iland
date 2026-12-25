@@ -28,6 +28,15 @@ enum AIWebStore {
         return view
     }
 
+    /// Whether the service is writing an answer right now; nil when its page has not been opened.
+    static func isAnswering(_ provider: AIProvider) async -> Bool? {
+        guard let view = views[provider] else { return nil }
+        let script = """
+        !!document.querySelector('[data-testid="stop-button"],[data-is-streaming="true"],button[aria-label^="Stop"],button[aria-label^="Останов"],button[aria-label^="Прерв"]')
+        """
+        return try? await view.evaluateJavaScript(script) as? Bool
+    }
+
     static func reload(_ provider: AIProvider) { view(for: provider).load(URLRequest(url: provider.url)) }
 
     /// Removes the cookies and storage of both services, which signs out of them.
