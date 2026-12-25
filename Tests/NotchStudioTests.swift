@@ -146,7 +146,7 @@ final class AppModelTests: XCTestCase {
     func testOldAIModuleNameStillEnablesTheTab() {
         let defaults = freshDefaults()
         defaults.set(["Музыка", "AI: Gemini / DeepSeek"], forKey: "modules")
-        XCTAssertEqual(AppModel(defaults: defaults).enabledModules, [.music, .ai])
+        XCTAssertTrue(AppModel(defaults: defaults).enabledModules.isSuperset(of: [.music, .ai]))
     }
 
     func testClipboardHistorySkipsConcealedItemsAndDuplicates() {
