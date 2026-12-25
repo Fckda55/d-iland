@@ -33,7 +33,7 @@ final class SpeechFeed: @unchecked Sendable {
     /// Results are requested only after the model is installed.
     private static func model(for language: String) async -> (module: any SpeechModule, locale: Locale, texts: () -> Texts)? {
         let wanted = Locale(identifier: language)
-        if SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: wanted) {
+        if SpeechTranscriber.isAvailable, let locale = match(wanted, in: await SpeechTranscriber.supportedLocales) {
             let module = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
             return (module, locale, { Texts { out in
                 let task = Task {
@@ -42,7 +42,7 @@ final class SpeechFeed: @unchecked Sendable {
                 out.onTermination = { _ in task.cancel() }
             } })
         }
-        if let locale = await DictationTranscriber.supportedLocale(equivalentTo: wanted) {
+        if let locale = match(wanted, in: await DictationTranscriber.supportedLocales) {
             let module = DictationTranscriber(locale: locale, preset: .progressiveLongDictation)
             return (module, locale, { Texts { out in
                 let task = Task {
@@ -52,6 +52,11 @@ final class SpeechFeed: @unchecked Sendable {
             } })
         }
         return nil
+    }
+
+    /// Looks in the real list: `supportedLocale(equivalentTo:)` also answers for languages a model does not cover.
+    static func match(_ wanted: Locale, in supported: [Locale]) -> Locale? {
+        supported.first { $0.identifier(.bcp47) == wanted.identifier(.bcp47) } ?? supported.first { $0.language.languageCode == wanted.language.languageCode }
     }
 
     func start(language: String, source: Source, hints: [String] = [],

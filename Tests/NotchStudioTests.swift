@@ -384,3 +384,13 @@ final class NewFeatureModelTests: XCTestCase {
         }
     }
 }
+
+final class SpeechLanguageTests: XCTestCase {
+    func testModelIsChosenOnlyForLanguagesItReallyCovers() throws {
+        guard #available(macOS 26.0, *) else { throw XCTSkip("macOS 26") }
+        let large = ["en_GB", "en_US", "de_DE"].map(Locale.init(identifier:))
+        XCTAssertNil(SpeechFeed.match(Locale(identifier: "ru-RU"), in: large))
+        XCTAssertEqual(SpeechFeed.match(Locale(identifier: "en-US"), in: large)?.identifier, "en_US")
+        XCTAssertEqual(SpeechFeed.match(Locale(identifier: "de-AT"), in: large)?.identifier, "de_DE")
+    }
+}
