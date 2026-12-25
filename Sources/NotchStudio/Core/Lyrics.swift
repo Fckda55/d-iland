@@ -5,7 +5,7 @@ struct LyricLine: Equatable { let time: Double; let text: String }
 enum LRC {
     /// Parses "[mm:ss.xx] text", including several stamps on one line.
     static func parse(_ source: String) -> [LyricLine] {
-        let stamp = /\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/
+        let stamp = #/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/#
         var lines: [LyricLine] = []
         for raw in source.split(whereSeparator: \.isNewline) {
             let matches = raw.matches(of: stamp)
@@ -25,9 +25,9 @@ enum LRC {
 enum TrackGuess {
     /// Uploads are often titled "Artist - Song (prod. X)" under the uploader's name, so several readings are tried.
     static func candidates(title: String, artist: String) -> [(artist: String, title: String)] {
-        let noise = /(?i)\s*[\(\[][^\)\]]*(prod|official|video|audio|lyric|clip|клип|visuali|unreleased|remaster|hd|4k|feat|ft\.)[^\)\]]*[\)\]]/
+        let noise = #/(?i)\s*[\(\[][^\)\]]*(prod|official|video|audio|lyric|clip|клип|visuali|unreleased|remaster|hd|4k|feat|ft\.)[^\)\]]*[\)\]]/#
         let clean = title.replacing(noise, with: "").trimmingCharacters(in: .whitespaces)
-        let owner = artist.replacing(/(?i)( - topic|vevo)$/, with: "").trimmingCharacters(in: .whitespaces)
+        let owner = artist.replacing(#/(?i)( - topic|vevo)$/#, with: "").trimmingCharacters(in: .whitespaces)
         var result: [(String, String)] = []
         for dash in [" - ", " – ", " — "] {
             let parts = clean.components(separatedBy: dash)
