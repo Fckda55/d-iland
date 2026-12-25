@@ -587,7 +587,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
     var bodyHeight: CGFloat {
         switch self {
         case .music: 184; case .weather: 228; case .ai: 330; case .characters: 280
-        case .shelf: 212; case .subtitles, .prompter: 272; case .agents: 204; case .mirror: 260
+        case .shelf: 220; case .subtitles, .prompter: 272; case .agents: 204; case .mirror: 260
         case .notes, .clipboard, .connectivity: 236
         default: 134
         }

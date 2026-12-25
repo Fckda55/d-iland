@@ -21,8 +21,6 @@ struct SubtitlesView: View {
                 Image(systemName: "arrow.right").font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
                 language($subtitles.target, SpokenLanguage.targets)
                 Spacer(minLength: 0)
-                Button(subtitles.isActive ? "Стоп" : "Начать") { subtitles.toggle() }
-                    .buttonStyle(PillButtonStyle(prominent: !subtitles.isActive)).disabled(subtitles.pack == .unsupported)
             }
             if subtitles.pack == .download {
                 HStack {
@@ -33,17 +31,23 @@ struct SubtitlesView: View {
                 .padding(10).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             transcript
-            HStack {
-                Text(status).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-                Spacer()
+            HStack(spacing: 8) {
+                Text(status).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5)).lineLimit(2)
+                Spacer(minLength: 0)
                 if !subtitles.phrases.isEmpty {
-                    Button("Копировать") { subtitles.copyTranscript() }
-                    Button("Очистить") { subtitles.clear() }
+                    icon("doc.on.doc", "Скопировать перевод") { subtitles.copyTranscript() }
+                    icon("trash", "Очистить") { subtitles.clear() }
                 }
+                Button(subtitles.isActive ? "Стоп" : "Начать") { subtitles.toggle() }
+                    .buttonStyle(PillButtonStyle(prominent: !subtitles.isActive)).fixedSize().disabled(subtitles.pack == .unsupported)
             }
-            .buttonStyle(.plain).font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.8))
         }
         .task { await subtitles.refreshPack() }
+    }
+
+    private func icon(_ name: String, _ help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: name).font(.system(size: 12)).frame(width: 26, height: 26).contentShape(Rectangle()) }
+            .buttonStyle(BounceButtonStyle()).foregroundStyle(.white.opacity(0.75)).help(help)
     }
 
     private var transcript: some View {
@@ -71,7 +75,7 @@ struct SubtitlesView: View {
         switch subtitles.state {
         case .off: subtitles.pack == .unsupported ? "Эта пара языков не поддерживается" : "Звук не записывается и не покидает Mac"
         case .starting(let text), .failed(let text): text
-        case .listening: subtitles.line.isEmpty ? "Слушаю…" : subtitles.line
+        case .listening: "Слушаю звук Mac"
         }
     }
 
@@ -152,6 +156,6 @@ struct AgentsView: View {
     }
 
     private func title(_ state: AgentSession.State) -> String {
-        switch state { case .working: "работает"; case .waiting: "ждёт вас или долго выполняет команду"; case .done: "закончил" }
+        switch state { case .working: "работает"; case .waiting: "похоже, ждёт вас"; case .done: "закончил" }
     }
 }
