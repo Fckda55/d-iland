@@ -126,7 +126,7 @@ struct AgentsView: View {
             VStack(spacing: 8) {
                 Image(systemName: "cpu").font(.system(size: 22, weight: .light))
                 Text("Сейчас никто не работает").font(.system(size: 12, weight: .medium))
-                Text("Здесь появятся Claude Code, Codex и чаты из вкладки «ChatGPT и Claude»").font(.system(size: 10)).multilineTextAlignment(.center)
+                Text("Видны Claude Code и Codex на этом Mac, чаты из вкладки «ИИ-чат» и команды Claude на этом Mac. Работу только на сервере увидеть нельзя.").font(.system(size: 10)).multilineTextAlignment(.center)
             }
             .foregroundStyle(.white.opacity(0.55)).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {

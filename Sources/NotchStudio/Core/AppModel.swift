@@ -393,6 +393,16 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Moves to the neighbouring tab, stopping at the ends.
+    func switchModule(by offset: Int) {
+        let modules = visibleModules
+        guard let index = modules.firstIndex(of: activeModule) else { return }
+        let target = min(modules.count - 1, max(0, index + offset))
+        guard target != index else { return }
+        activeModule = modules[target]
+        if haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+    }
+
     func perform(_ action: SwipeTracker.Action) {
         switch action {
         case .next, .previous:
@@ -581,6 +591,14 @@ enum IslandModule: String, CaseIterable, Identifiable {
     /// Reads saved names, including ones used by earlier versions.
     init?(stored: String) {
         if stored == "AI: Gemini / DeepSeek" { self = .ai } else { self.init(rawValue: stored) }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .shelf: "Полка"; case .mirror: "Зеркало"; case .clipboard: "Буфер"; case .ai: "ИИ-чат"; case .screenshots: "Снимок"; case .screenRecording: "Запись"
+        case .connectivity: "Сеть"; case .notes: "Заметки"; case .menuBar: "Доступ"; case .subtitles: "Перевод"
+        default: rawValue
+        }
     }
 
     /// Height of the open island below the notch; each module takes only what it needs.

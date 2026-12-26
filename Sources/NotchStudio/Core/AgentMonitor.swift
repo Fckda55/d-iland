@@ -1,7 +1,7 @@
 import AppKit
 
 struct AgentSession: Identifiable, Equatable {
-    enum Tool: String { case claude = "Claude Code", codex = "Codex", webClaude = "Claude", webChatGPT = "ChatGPT" }
+    enum Tool: String { case claude = "Claude Code", codex = "Codex", webClaude = "Claude", webChatGPT = "ChatGPT", cloudClaude = "Claude на этом Mac" }
     enum State: Equatable { case working, waiting, done }
     let id: String
     let tool: Tool
@@ -78,7 +78,28 @@ enum AgentLog {
             guard let state = codex(tail(of: url), idle: now.timeIntervalSince(changed)) else { continue }
             sessions.append(AgentSession(id: url.path, tool: .codex, project: codexProject(url), state: state, updated: changed, origin: "cli"))
         }
+        if let used = cloudActivity(home: home), now.timeIntervalSince(used) < window {
+            let state: AgentSession.State = now.timeIntervalSince(used) < 180 ? .working : .done
+            sessions.append(AgentSession(id: "cloud", tool: .cloudClaude, project: "из облака", state: state, updated: used, origin: "claude-desktop"))
+        }
         return sessions.sorted { $0.updated > $1.updated }
+    }
+
+    /// A Claude chat in the cloud leaves a trace here only while it runs something on this Mac.
+    static func cloudActivity(home: URL) -> Date? {
+        let commands = home.appending(path: ".claude-server-commander/tool-history.jsonl")
+        let command = try? commands.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        let served = lastServed(tail(of: home.appending(path: "Library/Logs/Claude/main.log")))
+        return [command, served].compactMap { $0 }.max()
+    }
+
+    static func lastServed(_ lines: [String]) -> Date? {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        // Asking what the computer is happens on its own and is not work.
+        guard let line = lines.last(where: { $0.contains("[remote-tools-device] served ") && !$0.hasSuffix("get_device_info") }) else { return nil }
+        return format.date(from: String(line.prefix(19)))
     }
 
     private static func codexProject(_ url: URL) -> String {
@@ -148,7 +169,7 @@ final class AgentMonitor: ObservableObject {
         if primed, AppModel.shared.agentAlerts {
             for session in next where before[session.id] != session.state {
                 let name = [session.tool.rawValue, session.project].filter { !$0.isEmpty }.joined(separator: " · ")
-                if session.state == .done, before[session.id] != nil { AppModel.shared.flash(.message(icon: "checkmark.circle.fill", text: "\(name): готово"), for: 4) }
+                if session.state == .done, before[session.id] != nil, session.tool != .cloudClaude { AppModel.shared.flash(.message(icon: "checkmark.circle.fill", text: "\(name): готово"), for: 4) }
                 if session.state == .waiting { AppModel.shared.flash(.message(icon: "hand.raised.fill", text: "\(name): ждёт вас"), for: 6) }
             }
         }

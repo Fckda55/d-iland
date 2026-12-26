@@ -410,3 +410,23 @@ final class WaveLineTests: XCTestCase {
                              WaveLine.height(bar: 5, played: true, near: 0, time: 2, level: 1))
     }
 }
+
+final class SectionSwitchTests: XCTestCase {
+    @MainActor func testSwitchingStopsAtTheEnds() {
+        let model = AppModel(defaults: UserDefaults(suiteName: "switch-\(UUID().uuidString)")!)
+        let modules = model.visibleModules
+        model.activeModule = modules[0]
+        model.switchModule(by: -1)
+        XCTAssertEqual(model.activeModule, modules[0])
+        model.switchModule(by: 1)
+        XCTAssertEqual(model.activeModule, modules[1])
+    }
+
+    func testOnlyRealCommandsCountAsCloudWork() {
+        let lines = ["2026-12-26 10:00:00 [info] [remote-tools-device] served start_process",
+                     "2026-12-26 10:05:00 [info] [remote-tools-device] served get_device_info"]
+        XCTAssertEqual(AgentLog.lastServed(lines), AgentLog.lastServed([lines[0]]))
+        XCTAssertNotNil(AgentLog.lastServed(lines))
+        XCTAssertNil(AgentLog.lastServed([lines[1]]))
+    }
+}

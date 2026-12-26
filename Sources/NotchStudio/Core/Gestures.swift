@@ -9,6 +9,9 @@ struct SwipeTracker {
     private var up = 0.0
     private var fired = false
 
+    var isVertical: Bool { axis == .vertical }
+    var isHorizontal: Bool { axis == .horizontal }
+
     mutating func begin() { self = SwipeTracker() }
 
     mutating func move(right dx: Double, up dy: Double) -> Action? {

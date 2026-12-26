@@ -10,6 +10,8 @@ struct IslandRootView: View {
     @ObservedObject private var lyrics = Lyrics.shared
     @ObservedObject private var agents = AgentMonitor.shared
     @Namespace private var tabs
+    @State private var hoveredTab: IslandModule?
+    @State private var hoverSwitch: Task<Void, Never>?
 
     private var open: Bool { model.isExpanded }
     private var openSize: CGSize { geometry.expandedSize(bodyHeight: model.openBodyHeight, scale: model.islandScale) }
@@ -113,7 +115,7 @@ struct IslandRootView: View {
     private var headerText: String {
         if case .volume(let level) = model.hud { return "Громкость \(Int((level * 100).rounded()))%" }
         if case .message(_, let text) = model.hud { return text }
-        return model.timerRunning ? countdownText : "\(model.batteryPercent)%"
+        return model.timerRunning ? countdownText : model.activeModule.shortTitle
     }
 
     private var expandedContent: some View {
@@ -123,6 +125,9 @@ struct IslandRootView: View {
                 Text(headerText)
                     .font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 Spacer(minLength: geometry.notchWidth)
+                if model.batteryPercent > 0 {
+                    Text("\(model.batteryPercent)%").font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(.white.opacity(0.4))
+                }
                 Button { SettingsWindow.show() } label: {
                     Image(systemName: "gearshape.fill").font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).frame(width: 26, height: 26).contentShape(Rectangle())
                 }.buttonStyle(BounceButtonStyle()).help("Настройки")
@@ -171,18 +176,30 @@ struct IslandRootView: View {
     }
 
     private func tabRow(flexible: Bool) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 1) {
             ForEach(model.visibleModules) { item in
                 let selected = model.activeModule == item
                 Button { model.activeModule = item } label: {
                     Image(systemName: item.icon)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.white.opacity(selected ? 1 : 0.5))
-                        .frame(minWidth: flexible ? 30 : 38, maxWidth: flexible ? .infinity : nil, minHeight: 30)
+                        .frame(minWidth: flexible ? 25 : 38, maxWidth: flexible ? .infinity : nil, minHeight: 30)
                         .background { if selected { Capsule().fill(.white.opacity(0.17)).matchedGeometryEffect(id: "tab", in: tabs) } }
                         .contentShape(Rectangle())
                 }.buttonStyle(BounceButtonStyle()).help(item.rawValue).id(item)
+                    .onHover { inside in hover(item, inside) }
             }
+        }
+    }
+
+    /// Resting the pointer on a tab opens it; passing over on the way down does not.
+    private func hover(_ item: IslandModule, _ inside: Bool) {
+        guard inside else { if hoveredTab == item { hoveredTab = nil; hoverSwitch?.cancel() }; return }
+        hoveredTab = item
+        hoverSwitch?.cancel()
+        hoverSwitch = Task {
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            if !Task.isCancelled, model.activeModule != item { model.activeModule = item }
         }
     }
 
@@ -195,11 +212,11 @@ struct IslandRootView: View {
         case .notes: notesView
         case .battery: batteryView
         case .clipboard: clipboardView
-        case .calendar: systemTile("Календарь и встречи", detail: "События macOS Calendar", icon: "calendar", action: { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app")) })
+        case .calendar: systemTile("Календарь и встречи", detail: "Открыть Календарь", icon: "calendar", action: { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app")) })
         case .shelf, .mirror, .subtitles, .prompter, .agents: EmptyView()
         case .hud: volumeView
-        case .screenshots: systemTile("Снимок экрана", detail: "Выберите область системным инструментом macOS", icon: "viewfinder", action: { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-i", "-c"]; try? p.run() })
-        case .screenRecording: systemTile("Запись экрана", detail: "Открыть настройки разрешения (сама запись ещё не реализована)", icon: "record.circle", action: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) })
+        case .screenshots: systemTile("Снимок экрана", detail: "Выберите область — снимок попадёт в буфер обмена", icon: "viewfinder", action: { model.isExpanded = false; let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-i", "-c"]; try? p.run() })
+        case .screenRecording: systemTile("Запись экрана", detail: "Открыть панель записи экрана macOS", icon: "record.circle", action: { model.isExpanded = false; NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app")) })
         case .developer: systemTile("Инструменты разработчика", detail: "Открыть Терминал (статус Claude Code и Codex — на вкладке «Статус ИИ»)", icon: "terminal", action: { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")) })
         case .characters: charactersView
         case .menuBar: systemTile("Универсальный доступ", detail: "Открыть настройки разрешения (поиск по меню ещё не реализован)", icon: "menubar.rectangle", action: { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!) })
@@ -294,7 +311,7 @@ struct IslandRootView: View {
         }
         .padding(.horizontal, 8).frame(height: 42).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
-    private var connectivityView: some View { VStack(spacing: 9) { systemTile("Wi-Fi", detail: model.wifiName, icon: "wifi") { model.openSystemSettings("com.apple.wifi") }; systemTile("Bluetooth", detail: "Устройства и наушники", icon: "dot.radiowaves.left.and.right") { model.openSystemSettings("com.apple.BluetoothSettings") }; systemTile("VPN", detail: "Сетевые подключения", icon: "network") { model.openSystemSettings("com.apple.Network-Settings.extension") } } }
+    private var connectivityView: some View { VStack(spacing: 9) { systemTile("Wi-Fi", detail: model.wifiName, icon: "wifi") { model.openSystemSettings("com.apple.wifi-settings-extension") }; systemTile("Bluetooth", detail: "Устройства и наушники", icon: "dot.radiowaves.left.and.right") { model.openSystemSettings("com.apple.BluetoothSettings") }; systemTile("VPN", detail: "Сетевые подключения", icon: "network") { model.openSystemSettings("com.apple.Network-Settings.extension") } } }
     private var aiView: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
@@ -330,7 +347,7 @@ struct IslandRootView: View {
         }
     }
     private var batteryView: some View { systemTile("Батарея MacBook", detail: "\(model.batteryPercent)% · \(model.isCharging ? "Питание подключено" : "Работа от аккумулятора")", icon: "battery.100percent") { model.refreshBattery() } }
-    private var clipboardView: some View { VStack(alignment: .leading, spacing: 8) { if model.clipboardItems.isEmpty { Text("Скопированные тексты появятся здесь").foregroundStyle(.white.opacity(0.6)) }; ForEach(Array(model.clipboardItems.prefix(6).enumerated()), id: \.offset) { _, item in Button { model.copyClipboard(item) } label: { Text(item).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(8).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9)) }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.8)) } }.font(.system(size: 10)) }
+    private var clipboardView: some View { VStack(alignment: .leading, spacing: 8) { if model.clipboardItems.isEmpty { Text("Скопированные тексты появятся здесь").foregroundStyle(.white.opacity(0.6)) }; ForEach(Array(model.clipboardItems.prefix(6).enumerated()), id: \.offset) { _, item in Button { model.copyClipboard(item); model.flash(.message(icon: "doc.on.doc", text: "Скопировано")) } label: { Text(item).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(8).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9)) }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.8)) } }.font(.system(size: 10)) }
     private var volumeView: some View { VStack { HStack { Image(systemName: "speaker.fill"); Slider(value: $model.systemVolume, in: 0...100, onEditingChanged: { _ in model.setSystemVolume(model.systemVolume) }); Text("\(Int(model.systemVolume))%") }; Text("Регулируется системная громкость macOS. Раздельная громкость каждого приложения требует виртуального аудиодрайвера.").font(.system(size: 9)).foregroundStyle(.white.opacity(0.5)) }.padding(12).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14)) }
     private var charactersView: some View { VStack(alignment: .leading, spacing: 8) { Text("Персонажи острова").foregroundStyle(.white); LazyVGrid(columns: [GridItem(.adaptive(minimum: 70))]) { ForEach(Companion.all, id: \.self) { c in Button { model.character = c } label: { VStack { CompanionView(name: c, size: 25, mood: model.character == c ? .dancing : .calm).frame(height: 32); Text(c).font(.system(size: 9)) }.frame(maxWidth: .infinity).padding(7).background(model.character == c ? model.accent.opacity(0.25) : .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10)) }.buttonStyle(.plain).foregroundStyle(.white) } } }.font(.system(size: 10)) }
     private func systemTile(_ title: String, detail: String, icon: String, action: @escaping () -> Void = {}) -> some View { Button(action: action) { HStack(spacing: 12) { Image(systemName: icon).font(.system(size: 17)).foregroundStyle(model.accent).frame(width: 32); VStack(alignment: .leading, spacing: 3) { Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white); Text(detail).font(.system(size: 9)).foregroundStyle(.white.opacity(0.5)).lineLimit(2) }; Spacer(); Image(systemName: "arrow.up.right").foregroundStyle(.white.opacity(0.35)) }.padding(12).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14)) }.buttonStyle(.plain) }
