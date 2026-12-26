@@ -144,10 +144,10 @@ struct SettingsRootView: View {
 
     @ViewBuilder private var music: some View {
         Section {
-            Toggle("Сердечко ставит лайк в SoundCloud и Spotify", isOn: $model.likeInSafari)
-            LabeledContent("Связь с Safari") { Button("Проверить") { model.checkLikeConnection() }.disabled(!model.likeInSafari) }
-            if let note = model.likeNote { Text(note).font(.callout) }
-        } header: { Text("Лайки") } footer: {
+            Toggle("Лайк, повтор и перемешивание в SoundCloud и Spotify", isOn: $model.siteControls)
+            LabeledContent("Связь с Safari") { Button("Проверить") { model.checkSiteConnection() }.disabled(!model.siteControls) }
+            if let note = model.siteNote { Text(note).font(.callout) }
+        } header: { Text("Кнопки на сайтах") } footer: {
             Text("Один раз включите в Safari: Настройки → Дополнения → «Показывать функции для веб-разработчиков», затем вкладка «Разработчик» → «Разрешить JavaScript из Apple Events». После этого приложения, которым вы разрешили управлять Safari, смогут выполнять скрипты на открытых страницах. Вкладка с музыкой должна быть открыта.")
         }
         Section {

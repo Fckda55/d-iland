@@ -431,22 +431,30 @@ final class SectionSwitchTests: XCTestCase {
     }
 }
 
-final class TrackLikerTests: XCTestCase {
+final class SitePlayerTests: XCTestCase {
     func testTitleCannotBreakOutOfTheScript() {
-        let code = TrackLiker.javaScript(for: .soundCloud, title: "a\"); alert(1); (\"", want: true)
+        let code = SitePlayer.javaScript(for: .soundCloud, control: .like, title: "a\"); alert(1); (\"", want: true)
         XCTAssertTrue(code.contains(#"a\"); alert(1); (\""#))
         XCTAssertFalse(code.contains("a\"); alert"))
     }
 
-    func testCheckingNeverAsksForAChange() {
-        XCTAssertTrue(TrackLiker.javaScript(for: .spotify, title: "x", want: nil).hasSuffix("(\"x\",null)"))
+    func testLookingNeverAsksForAChange() {
+        for control in [SitePlayer.Control.like, .shuffle, .repeatMode] {
+            XCTAssertTrue(SitePlayer.javaScript(for: .spotify, control: control, title: "x", want: nil).hasSuffix("(\"x\",null)"))
+        }
     }
 
     func testReadsWhatSafariAnswers() {
-        XCTAssertEqual(TrackLiker.outcome(output: "done\n", error: ""), .done)
-        XCTAssertEqual(TrackLiker.message(.done, site: .soundCloud, want: true), "♥ Лайк поставлен в SoundCloud")
-        XCTAssertEqual(TrackLiker.outcome(output: "", error: "You must enable 'Allow JavaScript from Apple Events' (8)"), .needsJavaScript)
-        XCTAssertEqual(TrackLiker.outcome(output: "", error: "Not authorized to send Apple events to Safari. (-1743)"), .needsAutomation)
-        XCTAssertEqual(TrackLiker.outcome(output: "missing value", error: ""), .failed)
+        XCTAssertEqual(SitePlayer.outcome(output: "done\n", error: ""), .done)
+        XCTAssertEqual(SitePlayer.outcome(output: "one\n", error: ""), .one)
+        XCTAssertEqual(SitePlayer.outcome(output: "", error: "You must enable 'Allow JavaScript from Apple Events' (8)"), .needsJavaScript)
+        XCTAssertEqual(SitePlayer.outcome(output: "", error: "Not authorized to send Apple events to Safari. (-1743)"), .needsAutomation)
+        XCTAssertEqual(SitePlayer.outcome(output: "missing value", error: ""), .failed)
+    }
+
+    func testMessagesNameWhatChanged() {
+        XCTAssertEqual(SitePlayer.message(.done, control: .like, site: .soundCloud, want: true), "♥ Лайк поставлен в SoundCloud")
+        XCTAssertEqual(SitePlayer.message(.one, control: .repeatMode, site: .soundCloud, want: true), "Повтор одного трека")
+        XCTAssertEqual(SitePlayer.message(.off, control: .shuffle, site: .spotify, want: true), "Перемешивание выключено")
     }
 }

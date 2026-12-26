@@ -244,7 +244,7 @@ struct IslandRootView: View {
                 VStack(alignment: cover ? .center : .leading, spacing: 2) {
                     Text(track?.title ?? "Ничего не играет").font(.system(size: cover ? 14 : 13, weight: .semibold)).foregroundStyle(.white)
                     Text(track?.artist ?? "Включите музыку в любом приложении").font(.system(size: 11)).foregroundStyle(.white.opacity(0.65))
-                    if let note = model.likeNote { Text(note).font(.system(size: 9, weight: .medium)).foregroundStyle(.pink).minimumScaleFactor(0.8) }
+                    if let note = model.siteNote { Text(note).font(.system(size: 9, weight: .medium)).foregroundStyle(.pink).minimumScaleFactor(0.8) }
                     else if !cover && !model.musicSource.isEmpty { Text(model.musicSource).font(.system(size: 9)).foregroundStyle(.white.opacity(0.4)) }
                 }
                 .lineLimit(1)
@@ -263,32 +263,43 @@ struct IslandRootView: View {
                     Image(systemName: model.isFavorite ? "heart.fill" : "heart")
                         .contentTransition(.symbolEffect(.replace))
                         .foregroundStyle(model.isFavorite ? Color.pink : Color.white.opacity(0.7))
-                        .font(.system(size: 14)).frame(width: 32, height: 30).contentShape(Rectangle())
+                        .font(.system(size: 14)).frame(width: 28, height: 30).contentShape(Rectangle())
                 }.help(model.isFavorite ? "Убрать из избранного" : "В избранное").disabled(track == nil)
                 Button { model.musicPage = .lyrics } label: {
-                    Image(systemName: "quote.bubble").font(.system(size: 14)).foregroundStyle(.white.opacity(lyrics.state == .ready ? 0.9 : 0.4)).frame(width: 32, height: 30).contentShape(Rectangle())
+                    Image(systemName: "quote.bubble").font(.system(size: 14)).foregroundStyle(.white.opacity(lyrics.state == .ready ? 0.9 : 0.4)).frame(width: 28, height: 30).contentShape(Rectangle())
                 }.help("Текст песни").disabled(track == nil)
                 Spacer()
-                HStack(spacing: 14) {
-                    Button { model.media(.previous) } label: { Image(systemName: "backward.fill").font(.system(size: 15)).frame(width: 32, height: 30).contentShape(Rectangle()) }
+                HStack(spacing: 6) {
+                    modeButton("shuffle", on: model.shuffleOn, help: "Перемешать") { model.toggleShuffle() }
+                    Button { model.media(.previous) } label: { Image(systemName: "backward.fill").font(.system(size: 15)).frame(width: 28, height: 30).contentShape(Rectangle()) }
                     Button { model.media(.toggle) } label: {
                         Image(systemName: playing ? "pause.fill" : "play.fill")
                             .contentTransition(.symbolEffect(.replace))
                             .font(.system(size: 21)).frame(width: 36, height: 30).contentShape(Rectangle())
                     }
-                    Button { model.media(.next) } label: { Image(systemName: "forward.fill").font(.system(size: 15)).frame(width: 32, height: 30).contentShape(Rectangle()) }
+                    Button { model.media(.next) } label: { Image(systemName: "forward.fill").font(.system(size: 15)).frame(width: 28, height: 30).contentShape(Rectangle()) }
+                    modeButton(model.repeatMode == .one ? "repeat.1" : "repeat", on: model.repeatMode != .off, help: "Повтор") { model.cycleRepeat() }
                 }.disabled(track == nil).opacity(track == nil ? 0.35 : 1)
                 Spacer()
                 Button { model.libraryTab = .history; model.musicPage = .library } label: {
-                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 14)).foregroundStyle(.white.opacity(0.7)).frame(width: 32, height: 30).contentShape(Rectangle())
+                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 14)).foregroundStyle(.white.opacity(0.7)).frame(width: 28, height: 30).contentShape(Rectangle())
                 }.help("Что играло")
                 Button { model.libraryTab = .favorites; model.musicPage = .library } label: {
-                    Image(systemName: "music.note.list").font(.system(size: 14)).foregroundStyle(.white.opacity(0.7)).frame(width: 32, height: 30).contentShape(Rectangle())
+                    Image(systemName: "music.note.list").font(.system(size: 14)).foregroundStyle(.white.opacity(0.7)).frame(width: 28, height: 30).contentShape(Rectangle())
                 }.help("Избранное")
             }
             .buttonStyle(BounceButtonStyle())
             .foregroundStyle(.white)
         }
+        .onAppear { model.refreshSiteControls() }
+    }
+
+    private func modeButton(_ icon: String, on: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(on ? model.accent : Color.white.opacity(0.45))
+                .frame(width: 28, height: 30).contentShape(Rectangle())
+        }.help(help)
     }
 
     private var weatherView: some View {

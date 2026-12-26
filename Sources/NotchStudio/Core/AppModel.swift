@@ -52,10 +52,13 @@ final class AppModel: ObservableObject {
     @Published var historyEnabled: Bool { didSet { defaults.set(historyEnabled, forKey: "history") } }
     @Published var reactToSound: Bool { didSet { defaults.set(reactToSound, forKey: "reactToSound"); syncMusicExtras() } }
     @Published var gesturesEnabled: Bool { didSet { defaults.set(gesturesEnabled, forKey: "gestures") } }
-    @Published var likeInSafari: Bool { didSet { defaults.set(likeInSafari, forKey: "likeInSafari") } }
-    /// What happened to the last like on the site, shown under the artist for a few seconds.
-    @Published var likeNote: String?
-    private var likeNoteTask: Task<Void, Never>?
+    /// Lets the heart, shuffle and repeat press the buttons of the site playing in Safari.
+    @Published var siteControls: Bool { didSet { defaults.set(siteControls, forKey: "siteControls") } }
+    /// What happened to the last press on the site, shown under the artist for a few seconds.
+    @Published var siteNote: String?
+    private var siteNoteTask: Task<Void, Never>?
+    @Published var shuffleOn = false
+    @Published var repeatMode = RepeatMode.off
     @Published var agentAlerts: Bool { didSet { defaults.set(agentAlerts, forKey: "agentAlerts") } }
     @Published var shelf: [URL] { didSet { defaults.set(shelf.map(\.path), forKey: "shelf") } }
     private var announcement: Task<Void, Never>?
@@ -154,30 +157,72 @@ final class AppModel: ObservableObject {
         likeOnSite(item, want: true)
     }
 
+    /// Safari is only scripted while the app runs for real, so tests never touch a browser.
+    private func playsInSafari(_ item: NowPlaying) -> Bool { siteControls && !pollers.isEmpty && item.bundleID.contains("Safari") }
+
     private func likeOnSite(_ item: NowPlaying, want: Bool) {
-        // Not before monitoring starts, so tests never script a browser.
-        guard likeInSafari, !pollers.isEmpty, item.bundleID.contains("Safari") else { return }
+        guard playsInSafari(item) else { return }
+        press(.like, title: item.title, want: want)
+    }
+
+    private func press(_ control: SitePlayer.Control, title: String, want: Bool) {
         Task {
-            let answer = await TrackLiker.like(title: item.title, want: want)
-            note(TrackLiker.message(answer.outcome, site: answer.site, want: want))
+            let answer = await SitePlayer.run(control, title: title, want: want)
+            if answer.outcome.settled { defaults.set(true, forKey: "siteConnected") }
+            apply(answer.outcome, to: control)
+            note(SitePlayer.message(answer.outcome, control: control, site: answer.site, want: want))
         }
     }
 
-    /// Presses nothing; reports whether the like button can be reached.
-    func checkLikeConnection() {
-        likeNote = "Проверяю…"
+    private func apply(_ outcome: SitePlayer.Outcome, to control: SitePlayer.Control) {
+        switch control {
+        case .shuffle: if outcome == .on || outcome == .off { shuffleOn = outcome == .on }
+        case .repeatMode: if let mode = RepeatMode(rawValue: outcome.rawValue) { repeatMode = mode }
+        case .like: break
+        }
+    }
+
+    func toggleShuffle() {
+        guard let item = nowPlaying else { return }
+        if playsInSafari(item) { press(.shuffle, title: item.title, want: true); return }
+        shuffleOn.toggle()
+        adapter?.setShuffle(shuffleOn)
+    }
+
+    /// Off, whole queue, one track, and round again.
+    func cycleRepeat() {
+        guard let item = nowPlaying else { return }
+        if playsInSafari(item) { press(.repeatMode, title: item.title, want: true); return }
+        repeatMode = repeatMode == .off ? .all : repeatMode == .all ? .one : .off
+        adapter?.setRepeat(repeatMode)
+    }
+
+    /// Reads how the site's buttons stand. Only after one press has worked, so opening the island never asks for permissions.
+    func refreshSiteControls() {
+        guard let item = nowPlaying, playsInSafari(item), defaults.bool(forKey: "siteConnected") else { return }
         Task {
-            let answer = await TrackLiker.like(title: nowPlaying?.title ?? "", want: nil)
-            note(TrackLiker.message(answer.outcome, site: answer.site, want: nil), for: 30)
+            for control in [SitePlayer.Control.shuffle, .repeatMode] {
+                apply(await SitePlayer.run(control, title: item.title, want: nil).outcome, to: control)
+            }
+        }
+    }
+
+    /// Presses nothing; reports whether the buttons can be reached.
+    func checkSiteConnection() {
+        siteNote = "Проверяю…"
+        Task {
+            let answer = await SitePlayer.run(.like, title: "", want: nil)
+            if answer.outcome.settled { defaults.set(true, forKey: "siteConnected") }
+            note(SitePlayer.message(answer.outcome, control: .like, site: answer.site, want: nil), for: 30)
         }
     }
 
     private func note(_ text: String, for seconds: Double = 6) {
-        likeNote = text
-        likeNoteTask?.cancel()
-        likeNoteTask = Task {
+        siteNote = text
+        siteNoteTask?.cancel()
+        siteNoteTask = Task {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            if !Task.isCancelled { likeNote = nil }
+            if !Task.isCancelled { siteNote = nil }
         }
     }
 
@@ -236,7 +281,7 @@ final class AppModel: ObservableObject {
         reactToSound = Self.flag(d, "reactToSound", false)
         gesturesEnabled = Self.flag(d, "gestures", true)
         agentAlerts = Self.flag(d, "agentAlerts", true)
-        likeInSafari = Self.flag(d, "likeInSafari", true)
+        siteControls = Self.flag(d, "siteControls", true)
         shelf = (d.stringArray(forKey: "shelf") ?? []).filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
         favorites = d.data(forKey: "favorites").flatMap { try? JSONDecoder().decode([FavoriteTrack].self, from: $0) } ?? []
         let remembered = Self.flag(d, "rememberTab", true) ? d.string(forKey: "activeModule").flatMap(IslandModule.init(stored:)) : nil
@@ -257,7 +302,7 @@ final class AppModel: ObservableObject {
         accent = Self.defaultAccent; appearance = .dark; moduleOrder = IslandModule.allCases; enabledModules = Self.defaultModules
         hoverEnabled = true; reduceMotion = false; islandScale = 1; animationDuration = 0.5; openDelay = 0.12; closeDelay = 0.35
         motionStyle = .mac; glassStyle = .liquid; glassTint = 0.1; cornerRadius = 30; showShadow = true; artworkGlow = true
-        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; announceTracks = true; lyricsEnabled = true; lyricsUnderNotch = true; historyEnabled = true; reactToSound = false; gesturesEnabled = true; agentAlerts = true; likeInSafari = true; showInFullScreen = true; character = "Eyes"; aiProvider = .chatGPT
+        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; announceTracks = true; lyricsEnabled = true; lyricsUnderNotch = true; historyEnabled = true; reactToSound = false; gesturesEnabled = true; agentAlerts = true; siteControls = true; showInFullScreen = true; character = "Eyes"; aiProvider = .chatGPT
     }
 
     func move(_ module: IslandModule, by offset: Int) {

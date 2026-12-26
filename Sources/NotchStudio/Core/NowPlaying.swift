@@ -111,6 +111,9 @@ final class MediaAdapter {
     /// Forced: players such as SoundCloud in Safari accept Next and Previous without listing them.
     func send(_ command: Int) { try? makeProcess(["send", "--force", String(command)]).run() }
     func seek(to seconds: Double) { try? makeProcess(["seek", String(Int(max(0, seconds) * 1_000_000))]).run() }
+    /// MediaRemote modes: 1 is off; for shuffle 3 is by track; for repeat 2 is one track and 3 the whole list.
+    func setShuffle(_ on: Bool) { try? makeProcess(["shuffle", on ? "3" : "1"]).run() }
+    func setRepeat(_ mode: RepeatMode) { try? makeProcess(["repeat", mode == .off ? "1" : mode == .one ? "2" : "3"]).run() }
 
     private func makeProcess(_ arguments: [String]) -> Process {
         let process = Process()

@@ -27,7 +27,7 @@ targets:
         NSMicrophoneUsageDescription: Суфлёр слушает ваш голос, чтобы прокручивать текст вместе с речью. Звук не сохраняется.
         NSSpeechRecognitionUsageDescription: Речь распознаётся на этом Mac для живого перевода и суфлёра.
         NSCameraUsageDescription: Notch Studio показывает камеру как зеркало, пока открыта эта вкладка. Ничего не записывается.
-        NSAppleEventsUsageDescription: Notch Studio управляет воспроизведением в Apple Music и Spotify и ставит лайк на вкладке SoundCloud или Spotify в Safari.
+        NSAppleEventsUsageDescription: Notch Studio управляет воспроизведением в Apple Music и Spotify и нажимает кнопки лайка, повтора и перемешивания на вкладке SoundCloud или Spotify в Safari.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.notchstudio.app
