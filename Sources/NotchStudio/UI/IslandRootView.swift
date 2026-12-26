@@ -121,18 +121,22 @@ struct IslandRootView: View {
     private var expandedContent: some View {
         VStack(spacing: 10) {
             // This row sits beside the camera housing, so it costs no extra height.
-            HStack {
+            // Two equal wings, so the title and the gear get the same room on both sides of the camera.
+            HStack(spacing: 0) {
                 Text(headerText)
-                    .font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(.white.opacity(0.55)).lineLimit(1)
-                Spacer(minLength: geometry.notchWidth)
-                if model.batteryPercent > 0 {
-                    Text("\(model.batteryPercent)%").font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(.white.opacity(0.4))
-                }
-                Button { SettingsWindow.show() } label: {
-                    Image(systemName: "gearshape.fill").font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).frame(width: 26, height: 26).contentShape(Rectangle())
-                }.buttonStyle(BounceButtonStyle()).help("Настройки")
+                    .font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(.white.opacity(0.55)).lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Color.clear.frame(width: geometry.notchWidth)
+                HStack(spacing: 4) {
+                    if model.batteryPercent > 0 {
+                        Text("\(model.batteryPercent)%").font(.system(size: 11, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(.white.opacity(0.4)).lineLimit(1).fixedSize()
+                    }
+                    Button { SettingsWindow.show() } label: {
+                        Image(systemName: "gearshape.fill").font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).frame(width: 22, height: 26).contentShape(Rectangle())
+                    }.buttonStyle(BounceButtonStyle()).help("Настройки")
+                }.frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, -6)
             .frame(height: geometry.notchHeight)
 
             if !(model.activeModule == .music && (model.musicPage == .cover || model.musicPage == .lyrics)) { tabBar.transition(.opacity) }
