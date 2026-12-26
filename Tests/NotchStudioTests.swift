@@ -430,3 +430,22 @@ final class SectionSwitchTests: XCTestCase {
         XCTAssertNil(AgentLog.lastServed([lines[1]]))
     }
 }
+
+final class TrackLikerTests: XCTestCase {
+    func testTitleCannotBreakOutOfTheScript() {
+        let code = TrackLiker.javaScript(for: .soundCloud, title: "a\"); alert(1); (\"", want: true)
+        XCTAssertTrue(code.contains(#"a\"); alert(1); (\""#))
+        XCTAssertFalse(code.contains("a\"); alert"))
+    }
+
+    func testCheckingNeverAsksForAChange() {
+        XCTAssertTrue(TrackLiker.javaScript(for: .spotify, title: "x", want: nil).hasSuffix("(\"x\",null)"))
+    }
+
+    func testReadsWhatSafariAnswers() {
+        XCTAssertEqual(TrackLiker.outcome(output: "done\n", error: ""), .done)
+        XCTAssertEqual(TrackLiker.outcome(output: "", error: "You must enable 'Allow JavaScript from Apple Events' (8)"), .needsJavaScript)
+        XCTAssertEqual(TrackLiker.outcome(output: "", error: "Not authorized to send Apple events to Safari. (-1743)"), .needsAutomation)
+        XCTAssertEqual(TrackLiker.outcome(output: "missing value", error: ""), .failed)
+    }
+}

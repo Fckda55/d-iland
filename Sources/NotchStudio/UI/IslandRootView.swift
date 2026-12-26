@@ -244,7 +244,8 @@ struct IslandRootView: View {
                 VStack(alignment: cover ? .center : .leading, spacing: 2) {
                     Text(track?.title ?? "Ничего не играет").font(.system(size: cover ? 14 : 13, weight: .semibold)).foregroundStyle(.white)
                     Text(track?.artist ?? "Включите музыку в любом приложении").font(.system(size: 11)).foregroundStyle(.white.opacity(0.65))
-                    if !cover && !model.musicSource.isEmpty { Text(model.musicSource).font(.system(size: 9)).foregroundStyle(.white.opacity(0.4)) }
+                    if let note = model.likeNote { Text(note).font(.system(size: 9, weight: .medium)).foregroundStyle(.pink).minimumScaleFactor(0.8) }
+                    else if !cover && !model.musicSource.isEmpty { Text(model.musicSource).font(.system(size: 9)).foregroundStyle(.white.opacity(0.4)) }
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: cover ? .center : .leading)

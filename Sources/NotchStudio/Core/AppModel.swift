@@ -52,6 +52,10 @@ final class AppModel: ObservableObject {
     @Published var historyEnabled: Bool { didSet { defaults.set(historyEnabled, forKey: "history") } }
     @Published var reactToSound: Bool { didSet { defaults.set(reactToSound, forKey: "reactToSound"); syncMusicExtras() } }
     @Published var gesturesEnabled: Bool { didSet { defaults.set(gesturesEnabled, forKey: "gestures") } }
+    @Published var likeInSafari: Bool { didSet { defaults.set(likeInSafari, forKey: "likeInSafari") } }
+    /// What happened to the last like on the site, shown under the artist for a few seconds.
+    @Published var likeNote: String?
+    private var likeNoteTask: Task<Void, Never>?
     @Published var agentAlerts: Bool { didSet { defaults.set(agentAlerts, forKey: "agentAlerts") } }
     @Published var shelf: [URL] { didSet { defaults.set(shelf.map(\.path), forKey: "shelf") } }
     private var announcement: Task<Void, Never>?
@@ -137,15 +141,44 @@ final class AppModel: ObservableObject {
     var isFavorite: Bool { nowPlaying.map { item in favorites.contains { $0.matches(item) } } ?? false }
 
     /// Saves the current track to the island's own playlist, or removes it.
-    /// Players that support liking (such as Apple Music) also get the like.
+    /// The like is also set on the SoundCloud or Spotify tab in Safari, or in players that support it (such as Apple Music).
     func toggleFavorite() {
         guard let item = nowPlaying else { return }
         if let index = favorites.firstIndex(where: { $0.matches(item) }) {
             favorites.remove(at: index)
+            likeOnSite(item, want: false)
             return
         }
         favorites.insert(FavoriteTrack(item, source: musicSource, artwork: artwork), at: 0)
         if item.commands.contains(MediaCommand.like) { adapter?.send(MediaCommand.like) }
+        likeOnSite(item, want: true)
+    }
+
+    private func likeOnSite(_ item: NowPlaying, want: Bool) {
+        // Not before monitoring starts, so tests never script a browser.
+        guard likeInSafari, !pollers.isEmpty, item.bundleID.contains("Safari") else { return }
+        Task {
+            let answer = await TrackLiker.like(title: item.title, want: want)
+            note(TrackLiker.message(answer.outcome, site: answer.site, want: want))
+        }
+    }
+
+    /// Presses nothing; reports whether the like button can be reached.
+    func checkLikeConnection() {
+        likeNote = "Проверяю…"
+        Task {
+            let answer = await TrackLiker.like(title: nowPlaying?.title ?? "", want: nil)
+            note(TrackLiker.message(answer.outcome, site: answer.site, want: nil), for: 30)
+        }
+    }
+
+    private func note(_ text: String, for seconds: Double = 6) {
+        likeNote = text
+        likeNoteTask?.cancel()
+        likeNoteTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            if !Task.isCancelled { likeNote = nil }
+        }
     }
 
     /// Likes a track from the history, or takes the like back.
@@ -203,6 +236,7 @@ final class AppModel: ObservableObject {
         reactToSound = Self.flag(d, "reactToSound", false)
         gesturesEnabled = Self.flag(d, "gestures", true)
         agentAlerts = Self.flag(d, "agentAlerts", true)
+        likeInSafari = Self.flag(d, "likeInSafari", true)
         shelf = (d.stringArray(forKey: "shelf") ?? []).filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
         favorites = d.data(forKey: "favorites").flatMap { try? JSONDecoder().decode([FavoriteTrack].self, from: $0) } ?? []
         let remembered = Self.flag(d, "rememberTab", true) ? d.string(forKey: "activeModule").flatMap(IslandModule.init(stored:)) : nil
@@ -223,7 +257,7 @@ final class AppModel: ObservableObject {
         accent = Self.defaultAccent; appearance = .dark; moduleOrder = IslandModule.allCases; enabledModules = Self.defaultModules
         hoverEnabled = true; reduceMotion = false; islandScale = 1; animationDuration = 0.5; openDelay = 0.12; closeDelay = 0.35
         motionStyle = .mac; glassStyle = .liquid; glassTint = 0.1; cornerRadius = 30; showShadow = true; artworkGlow = true
-        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; announceTracks = true; lyricsEnabled = true; lyricsUnderNotch = true; historyEnabled = true; reactToSound = false; gesturesEnabled = true; agentAlerts = true; showInFullScreen = true; character = "Eyes"; aiProvider = .chatGPT
+        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; announceTracks = true; lyricsEnabled = true; lyricsUnderNotch = true; historyEnabled = true; reactToSound = false; gesturesEnabled = true; agentAlerts = true; likeInSafari = true; showInFullScreen = true; character = "Eyes"; aiProvider = .chatGPT
     }
 
     func move(_ module: IslandModule, by offset: Int) {

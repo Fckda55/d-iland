@@ -59,7 +59,7 @@ struct SettingsRootView: View {
             if !loginError.isEmpty { Text(loginError).font(.caption).foregroundStyle(.red) }
             Toggle("Показывать поверх полноэкранных приложений", isOn: $model.showInFullScreen)
             Toggle("Тактильный отклик трекпада", isOn: $model.haptics)
-            Toggle("Жесты: свайп меняет трек и громкость", isOn: $model.gesturesEnabled)
+            Toggle("Жесты: свайп меняет трек, громкость и разделы", isOn: $model.gesturesEnabled)
             Picker("Тема окна настроек", selection: $model.appearance) { ForEach(AppearanceMode.allCases) { Text($0.rawValue).tag($0) } }
         } footer: {
             Text("Notch Studio работает в фоне. Закрытие этого окна не выключает остров; выйти можно через значок в строке меню.")
@@ -143,6 +143,13 @@ struct SettingsRootView: View {
     }
 
     @ViewBuilder private var music: some View {
+        Section {
+            Toggle("Сердечко ставит лайк в SoundCloud и Spotify", isOn: $model.likeInSafari)
+            LabeledContent("Связь с Safari") { Button("Проверить") { model.checkLikeConnection() }.disabled(!model.likeInSafari) }
+            if let note = model.likeNote { Text(note).font(.callout) }
+        } header: { Text("Лайки") } footer: {
+            Text("Один раз включите в Safari: Настройки → Дополнения → «Показывать функции для веб-разработчиков», затем вкладка «Разработчик» → «Разрешить JavaScript из Apple Events». После этого приложения, которым вы разрешили управлять Safari, смогут выполнять скрипты на открытых страницах. Вкладка с музыкой должна быть открыта.")
+        }
         Section {
             Toggle("Искать тексты песен", isOn: $model.lyricsEnabled)
             Toggle("Показывать строку песни под вырезом", isOn: $model.lyricsUnderNotch).disabled(!model.lyricsEnabled)
