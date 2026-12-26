@@ -116,7 +116,7 @@ enum SitePlayer {
             var answer = await safari([javaScript(for: site, control: control, title: title, want: want), site.rawValue])
             if answer == .done, let want {
                 try? await Task.sleep(nanoseconds: control == .like ? 1_500_000_000 : 500_000_000)
-                let after = await safari([javaScript(for: site, control: control, title: "", want: nil), site.rawValue])
+                let after = await safari([javaScript(for: site, control: control, title: title, want: nil), site.rawValue])
                 if control != .like, after.settled { answer = after }
                 // Signed out, the site only asks to sign in instead of liking.
                 if control == .like, after == (want ? .off : .on) { answer = .rejected }
