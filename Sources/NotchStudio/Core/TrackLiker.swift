@@ -10,15 +10,19 @@ enum TrackLiker {
     }
 
     enum Outcome: String {
-        /// The like changed, was already as wanted, or could only be seen (a check without pressing).
-        case done, same, seen
+        /// The like changed or was already as wanted.
+        case done, same
+        /// What a look without pressing found: the button is liked or not.
+        case on, off
+        /// The button was pressed, but a moment later the site still shows the old state.
+        case rejected
         /// Spotify opens a playlist menu instead of removing a like, so it is left alone.
         case kept
         /// No such tab, no player bar in it, or it shows a different track.
         case notab, nobar, other
         case needsJavaScript, needsAutomation, failed
 
-        var settled: Bool { [.done, .same, .seen, .kept].contains(self) }
+        var settled: Bool { [.done, .same, .on, .off, .kept].contains(self) }
     }
 
     /// `want` is the state to reach; nil only looks and presses nothing.
@@ -30,6 +34,7 @@ enum TrackLiker {
         case .soundCloud:
             find = """
             var a=document.querySelector('.playbackSoundBadge__titleLink'),b=document.querySelector('.playbackSoundBadge__like');
+            if(b&&b.tagName!=='BUTTON')b=b.querySelector('button')||b;
             var shown=a&&a.getAttribute('title'),on=b&&b.classList.contains('sc-button-selected');
             """
         case .spotify:
@@ -44,7 +49,7 @@ enum TrackLiker {
         (function(t,w){var n=function(s){return (s||'').replace(/\\s+/g,' ').trim().toLowerCase()};
         \(find)
         if(!a||!b)return 'nobar';
-        if(w===null)return 'seen';
+        if(w===null)return on?'on':'off';
         var s=n(shown),q=n(t);
         if(!s||!q||(s!==q&&s.indexOf(q)<0&&q.indexOf(s)<0))return 'other';
         if(on===w)return 'same';
@@ -68,7 +73,7 @@ enum TrackLiker {
                     end try
                     if address contains site then
                         set answer to do JavaScript code in t
-                        if answer is in {"done", "same", "seen", "kept"} then return answer
+                        if answer is in {"done", "same", "on", "off", "kept"} then return answer
                     end if
                 end repeat
             end repeat
@@ -87,8 +92,13 @@ enum TrackLiker {
     static func like(title: String, want: Bool?) async -> (outcome: Outcome, site: Site?) {
         var best: (outcome: Outcome, site: Site?) = (.notab, nil)
         for site in Site.allCases {
-            let answer = await run([javaScript(for: site, title: title, want: want), site.rawValue])
-            if answer.settled || answer == .needsJavaScript || answer == .needsAutomation { return (answer, site) }
+            var answer = await run([javaScript(for: site, title: title, want: want), site.rawValue])
+            if answer == .done, let want {
+                // Signed out, the site only asks to sign in: look again before claiming success.
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if await run([javaScript(for: site, title: title, want: nil), site.rawValue]) == (want ? .off : .on) { answer = .rejected }
+            }
+            if answer.settled || answer == .rejected || answer == .needsJavaScript || answer == .needsAutomation { return (answer, site) }
             if answer != .notab { best = (answer, site) }
         }
         return best
@@ -116,7 +126,8 @@ enum TrackLiker {
         switch outcome {
         case .done: return want == false ? "Лайк убран из \(name)" : "♥ Лайк поставлен в \(name)"
         case .same: return want == false ? "Лайка в \(name) и не было" : "♥ Уже в лайках \(name)"
-        case .seen: return "Всё готово: вижу кнопку лайка в \(name)"
+        case .on, .off: return "Всё готово: вижу кнопку лайка в \(name)"
+        case .rejected: return "\(name) не принял лайк. Вы вошли?"
         case .kept: return "Убрать лайк можно только в самом Spotify"
         case .notab: return "Нет вкладки SoundCloud или Spotify в Safari"
         case .nobar, .other: return "Этот трек не найден на вкладке \(name)"

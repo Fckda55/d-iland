@@ -444,6 +444,7 @@ final class TrackLikerTests: XCTestCase {
 
     func testReadsWhatSafariAnswers() {
         XCTAssertEqual(TrackLiker.outcome(output: "done\n", error: ""), .done)
+        XCTAssertEqual(TrackLiker.message(.done, site: .soundCloud, want: true), "♥ Лайк поставлен в SoundCloud")
         XCTAssertEqual(TrackLiker.outcome(output: "", error: "You must enable 'Allow JavaScript from Apple Events' (8)"), .needsJavaScript)
         XCTAssertEqual(TrackLiker.outcome(output: "", error: "Not authorized to send Apple events to Safari. (-1743)"), .needsAutomation)
         XCTAssertEqual(TrackLiker.outcome(output: "missing value", error: ""), .failed)
