@@ -131,35 +131,69 @@ struct EqualizerBars: View {
     }
 }
 
+/// Heights of the bars that make up the track line. Purely decorative: it is not the track's real waveform.
+enum WaveLine {
+    /// 0...1. `time` is nil when nothing should move; `near` is 1 at the playhead and fades to 0 away from it.
+    static func height(bar: Int, played: Bool, near: Double, time: Double?, level: Double?) -> Double {
+        let i = Double(bar)
+        let shape = 0.3 + 0.7 * abs(sin(i * 0.83) * 0.6 + sin(i * 0.29 + 1.7) * 0.4)
+        guard let time else { return played ? shape * 0.55 : shape * 0.3 }
+        guard played else { return min(1, shape * 0.3 + near * 0.25) }
+        let travel = 0.5 + 0.5 * sin(time * 5.5 - i * 0.5)
+        let beat = level ?? (0.5 + 0.5 * abs(sin(time * 7.3) * sin(time * 2.9)))
+        return min(1, shape * (0.45 + 0.3 * travel) + near * beat * 0.65)
+    }
+}
+
 struct TrackProgress: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+        let playing = model.nowPlaying?.playing == true
+        let moving = playing && !model.reduceMotion
+        TimelineView(.animation(minimumInterval: moving ? 1 / 30 : 0.5, paused: !playing)) { context in
             let track = model.nowPlaying
             let duration = track?.duration ?? 0
             let position = track?.position(at: context.date) ?? 0
             HStack(spacing: 8) {
                 Text(format(position)).frame(width: 34, alignment: .leading)
                 GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.18))
-                        Capsule().fill(.white.opacity(0.9))
-                            .frame(width: duration > 0 ? proxy.size.width * position / duration : 0)
-                            .animation(.linear(duration: 0.5), value: position)
-                    }
-                    .frame(height: 4)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .onTapGesture { point in
-                        if duration > 0 { model.seek(to: duration * point.x / proxy.size.width) }
-                    }
+                    wave(fraction: duration > 0 ? position / duration : 0,
+                         time: moving ? context.date.timeIntervalSinceReferenceDate : nil,
+                         level: moving ? SoundPulse.shared.levels.map { max($0[0], $0[1]) } : nil)
+                        .contentShape(Rectangle())
+                        .onTapGesture { point in
+                            if duration > 0 { model.seek(to: duration * point.x / proxy.size.width) }
+                        }
                 }
                 Text(format(duration)).frame(width: 34, alignment: .trailing)
             }
             .font(.system(size: 9, weight: .medium, design: .rounded)).monospacedDigit()
             .foregroundStyle(.white.opacity(0.5))
         }
-        .frame(height: 14)
+        .frame(height: 20)
+    }
+
+    private func wave(fraction: Double, time: Double?, level: Double?) -> some View {
+        let accent = model.accent
+        return Canvas { context, size in
+            let step = 4.0
+            let count = max(1, Int(size.width / step))
+            let head = size.width * min(1, max(0, fraction))
+            var played = Path()
+            var rest = Path()
+            for bar in 0..<count {
+                let x = Double(bar) * step + step / 2
+                let isPlayed = x <= head
+                let distance = (x - head) / 16
+                let value = WaveLine.height(bar: bar, played: isPlayed, near: exp(-distance * distance), time: time, level: level)
+                let height = 2.5 + (size.height - 2.5) * value
+                let rect = CGRect(x: x - 1.1, y: (size.height - height) / 2, width: 2.2, height: height)
+                if isPlayed { played.addRoundedRect(in: rect, cornerSize: CGSize(width: 1.1, height: 1.1)) }
+                else { rest.addRoundedRect(in: rect, cornerSize: CGSize(width: 1.1, height: 1.1)) }
+            }
+            context.fill(rest, with: .color(.white.opacity(0.22)))
+            context.fill(played, with: .linearGradient(Gradient(colors: [accent, .white]), startPoint: .zero, endPoint: CGPoint(x: max(1, head), y: 0)))
+        }
     }
 
     private func format(_ seconds: Double) -> String {

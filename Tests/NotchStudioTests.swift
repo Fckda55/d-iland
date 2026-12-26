@@ -394,3 +394,19 @@ final class SpeechLanguageTests: XCTestCase {
         XCTAssertEqual(SpeechFeed.match(Locale(identifier: "de-AT"), in: large)?.identifier, "de_DE")
     }
 }
+
+final class WaveLineTests: XCTestCase {
+    func testStaysInRangeAndRestsWhenStopped() {
+        for bar in 0..<120 {
+            let moving = WaveLine.height(bar: bar, played: true, near: 1, time: Double(bar) * 0.1, level: 1)
+            XCTAssertTrue((0...1).contains(moving))
+            XCTAssertEqual(WaveLine.height(bar: bar, played: true, near: 1, time: nil, level: 1),
+                           WaveLine.height(bar: bar, played: true, near: 0, time: nil, level: nil))
+        }
+    }
+
+    func testBarsNearPlayheadJumpHigherOnLoudSound() {
+        XCTAssertGreaterThan(WaveLine.height(bar: 5, played: true, near: 1, time: 2, level: 1),
+                             WaveLine.height(bar: 5, played: true, near: 0, time: 2, level: 1))
+    }
+}

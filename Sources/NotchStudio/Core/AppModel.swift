@@ -96,7 +96,7 @@ final class AppModel: ObservableObject {
     /// Height of the open island for the current tab.
     var openBodyHeight: CGFloat {
         guard activeModule == .music else { return activeModule.bodyHeight }
-        switch musicPage { case .player: return activeModule.bodyHeight; case .library: return 300; case .cover, .lyrics: return 316 }
+        switch musicPage { case .player: return activeModule.bodyHeight; case .library: return 300; case .cover, .lyrics: return 322 }
     }
 
     func addToShelf(_ urls: [URL]) {
@@ -586,7 +586,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
     /// Height of the open island below the notch; each module takes only what it needs.
     var bodyHeight: CGFloat {
         switch self {
-        case .music: 184; case .weather: 228; case .ai: 330; case .characters: 280
+        case .music: 190; case .weather: 228; case .ai: 330; case .characters: 280
         case .shelf: 220; case .subtitles, .prompter: 272; case .agents: 204; case .mirror: 260
         case .notes, .clipboard, .connectivity: 236
         default: 134
