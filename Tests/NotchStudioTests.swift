@@ -494,7 +494,7 @@ final class SitePlayerTests: XCTestCase {
         let model = model(playing: false)
         model.pauseForSleep()
         model.stayQuietAfterWake(now: start)
-        model.media(.toggle)
+        model.allowPlaying()
         model.show(song(playing: true), at: start + 1)
         XCTAssertEqual(model.nowPlaying?.playing, true)
     }

@@ -590,8 +590,11 @@ final class AppModel: ObservableObject {
                                 "bundleIdentifier": app == "Spotify" ? "com.spotify.client" : "com.apple.Music"]))
     }
 
+    /// A press in the island is the user asking to listen, so the quiet time after waking ends.
+    func allowPlaying() { quietUntil = .distantPast }
+
     func media(_ action: MediaAction) {
-        quietUntil = .distantPast   // A press in the island is the user asking to listen.
+        allowPlaying()
         if let adapter, let item = nowPlaying {
             switch action {
             case .toggle:
