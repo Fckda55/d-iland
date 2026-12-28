@@ -458,3 +458,28 @@ final class SitePlayerTests: XCTestCase {
         XCTAssertEqual(SitePlayer.message(.off, control: .shuffle, site: .spotify, want: true), "Перемешивание выключено")
     }
 }
+
+@MainActor final class SleepPauseTests: XCTestCase {
+    private func model() -> AppModel {
+        let defaults = UserDefaults(suiteName: "SleepPauseTests")!
+        defaults.removePersistentDomain(forName: "SleepPauseTests")
+        let model = AppModel(defaults: defaults)
+        model.show(NowPlaying(state: ["title": "Песня", "playing": true, "bundleIdentifier": "com.apple.Safari"]))
+        return model
+    }
+
+    func testClosingTheLidPausesAndWakingStaysPaused() {
+        let model = model()
+        model.pauseForSleep()
+        XCTAssertEqual(model.nowPlaying?.playing, false)
+        model.keepPausedAfterWake()
+        XCTAssertEqual(model.nowPlaying?.playing, false)
+    }
+
+    func testCanBeSwitchedOff() {
+        let model = model()
+        model.pauseOnSleep = false
+        model.pauseForSleep()
+        XCTAssertEqual(model.nowPlaying?.playing, true)
+    }
+}

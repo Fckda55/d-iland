@@ -59,6 +59,9 @@ final class AppModel: ObservableObject {
     private var siteNoteTask: Task<Void, Never>?
     @Published var shuffleOn = false
     @Published var repeatMode = RepeatMode.off
+    /// Pauses the player when the lid closes, so nothing starts on its own when it opens again.
+    @Published var pauseOnSleep: Bool { didSet { defaults.set(pauseOnSleep, forKey: "pauseOnSleep") } }
+    private var pausedForSleep = false
     @Published var agentAlerts: Bool { didSet { defaults.set(agentAlerts, forKey: "agentAlerts") } }
     @Published var shelf: [URL] { didSet { defaults.set(shelf.map(\.path), forKey: "shelf") } }
     private var announcement: Task<Void, Never>?
@@ -281,6 +284,7 @@ final class AppModel: ObservableObject {
         reactToSound = Self.flag(d, "reactToSound", false)
         gesturesEnabled = Self.flag(d, "gestures", true)
         agentAlerts = Self.flag(d, "agentAlerts", true)
+        pauseOnSleep = Self.flag(d, "pauseOnSleep", true)
         siteControls = Self.flag(d, "siteControls", true)
         shelf = (d.stringArray(forKey: "shelf") ?? []).filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
         favorites = d.data(forKey: "favorites").flatMap { try? JSONDecoder().decode([FavoriteTrack].self, from: $0) } ?? []
@@ -302,7 +306,7 @@ final class AppModel: ObservableObject {
         accent = Self.defaultAccent; appearance = .dark; moduleOrder = IslandModule.allCases; enabledModules = Self.defaultModules
         hoverEnabled = true; reduceMotion = false; islandScale = 1; animationDuration = 0.5; openDelay = 0.12; closeDelay = 0.35
         motionStyle = .mac; glassStyle = .liquid; glassTint = 0.1; cornerRadius = 30; showShadow = true; artworkGlow = true
-        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; announceTracks = true; lyricsEnabled = true; lyricsUnderNotch = true; historyEnabled = true; reactToSound = false; gesturesEnabled = true; agentAlerts = true; siteControls = true; showInFullScreen = true; character = "Eyes"; aiProvider = .chatGPT
+        haptics = true; leftWing = .auto; rightWing = .auto; rememberTab = true; announceTracks = true; lyricsEnabled = true; lyricsUnderNotch = true; historyEnabled = true; reactToSound = false; gesturesEnabled = true; agentAlerts = true; siteControls = true; pauseOnSleep = true; showInFullScreen = true; character = "Eyes"; aiProvider = .chatGPT
     }
 
     func move(_ module: IslandModule, by offset: Int) {
@@ -326,6 +330,7 @@ final class AppModel: ObservableObject {
     func startMonitoring() {
         guard pollers.isEmpty else { return }
         applyAppearance()
+        watchSleep()
         pasteboardChange = NSPasteboard.general.changeCount
         refreshStatus(); refreshVolume(); loadWeather(); startMusic()
         schedule(every: 10) { $0.refreshStatus(); $0.refreshVolume() }
@@ -334,6 +339,39 @@ final class AppModel: ObservableObject {
         schedule(every: 900) { $0.loadWeather() }
         AgentMonitor.shared.start()
         Task { await Subtitles.shared.refreshPack() }
+    }
+
+    private func watchSleep() {
+        let center = NSWorkspace.shared.notificationCenter
+        // Delivered on the main thread; the Mac waits for this to return before it goes to sleep.
+        center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pauseForSleep() }
+        }
+        center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.keepPausedAfterWake() }
+        }
+    }
+
+    /// macOS carries on with whatever was playing once the lid opens, so it is paused on the way to sleep.
+    func pauseForSleep() {
+        guard pauseOnSleep, var item = nowPlaying, item.playing else { return }
+        pausedForSleep = true
+        if let adapter {
+            adapter.pauseAndWait()
+        } else if !pollers.isEmpty {
+            _ = appleScript("tell application \"\(item.bundleID == "com.spotify.client" ? "Spotify" : "Music")\" to pause")
+        }
+        item.elapsed = item.position(at: Date())
+        item.measuredAt = Date()
+        item.playing = false
+        nowPlaying = item
+    }
+
+    /// The player may not have taken the first pause before the Mac slept. Pausing twice changes nothing.
+    func keepPausedAfterWake() {
+        guard pausedForSleep else { return }
+        pausedForSleep = false
+        adapter?.send(MediaCommand.pause)
     }
 
     private func schedule(every interval: TimeInterval, _ action: @escaping @MainActor (AppModel) -> Void) {

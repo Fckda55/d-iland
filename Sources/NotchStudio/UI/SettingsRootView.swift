@@ -144,6 +144,10 @@ struct SettingsRootView: View {
 
     @ViewBuilder private var music: some View {
         Section {
+            Toggle("Ставить на паузу, когда закрываете крышку", isOn: $model.pauseOnSleep)
+        } header: { Text("Крышка и сон") } footer: { Text("Иначе после открытия MacBook музыка сама продолжает играть.") }
+
+        Section {
             Toggle("Лайк, повтор и перемешивание в SoundCloud и Spotify", isOn: $model.siteControls)
             LabeledContent("Связь с Safari") { Button("Проверить") { model.checkSiteConnection() }.disabled(!model.siteControls) }
             if let note = model.siteNote { Text(note).font(.callout) }
