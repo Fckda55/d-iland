@@ -1,3 +1,4 @@
+import os
 import AppKit
 import SwiftUI
 import CoreWLAN
@@ -59,9 +60,13 @@ final class AppModel: ObservableObject {
     private var siteNoteTask: Task<Void, Never>?
     @Published var shuffleOn = false
     @Published var repeatMode = RepeatMode.off
-    /// Pauses the player when the lid closes, so nothing starts on its own when it opens again.
+    /// Keeps the Mac quiet when the lid is closed and opened again.
     @Published var pauseOnSleep: Bool { didSet { defaults.set(pauseOnSleep, forKey: "pauseOnSleep") } }
-    private var pausedForSleep = false
+    private var slept = false
+    /// Right after waking, a player that starts by itself is paused until this moment.
+    private var quietUntil = Date.distantPast
+    static let quietAfterWake: TimeInterval = 8
+    private static let sleepLog = Logger(subsystem: "com.notchstudio.app", category: "sleep")
     @Published var agentAlerts: Bool { didSet { defaults.set(agentAlerts, forKey: "agentAlerts") } }
     @Published var shelf: [URL] { didSet { defaults.set(shelf.map(\.path), forKey: "shelf") } }
     private var announcement: Task<Void, Never>?
@@ -348,30 +353,51 @@ final class AppModel: ObservableObject {
             MainActor.assumeIsolated { self?.pauseForSleep() }
         }
         center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.keepPausedAfterWake() }
+            MainActor.assumeIsolated { self?.stayQuietAfterWake() }
+        }
+        // The screen can be back a moment before the wake is announced.
+        center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screensWoke() }
         }
     }
 
-    /// macOS carries on with whatever was playing once the lid opens, so it is paused on the way to sleep.
+    /// A playing player is paused on the way to sleep.
     func pauseForSleep() {
-        guard pauseOnSleep, var item = nowPlaying, item.playing else { return }
-        pausedForSleep = true
+        guard pauseOnSleep else { return }
+        slept = true
+        let playing = nowPlaying?.playing == true
+        Self.sleepLog.notice("Going to sleep, playing: \(playing)")
+        if playing { pausePlayer(waiting: true) }
+    }
+
+    /// Screens also come back without the Mac having slept, and then music must go on.
+    func screensWoke(now: Date = Date()) {
+        if slept { stayQuietAfterWake(now: now) }
+    }
+
+    /// Pausing before sleep is not enough: some pages in Safari call play() themselves once the Mac wakes,
+    /// even if they were paused. So for a few seconds any start is answered with a pause.
+    func stayQuietAfterWake(now: Date = Date()) {
+        guard pauseOnSleep else { return }
+        slept = false
+        quietUntil = now.addingTimeInterval(Self.quietAfterWake)
+        Self.sleepLog.notice("Woke up, keeping the player quiet")
+        pausePlayer()
+    }
+
+    /// Pause never starts anything, so it is safe to send when the player is already paused.
+    private func pausePlayer(waiting: Bool = false) {
+        guard var item = nowPlaying else { return }
         if let adapter {
-            adapter.pauseAndWait()
+            if waiting { adapter.pauseAndWait() } else { adapter.send(MediaCommand.pause) }
         } else if !pollers.isEmpty {
             _ = appleScript("tell application \"\(item.bundleID == "com.spotify.client" ? "Spotify" : "Music")\" to pause")
         }
+        guard item.playing else { return }
         item.elapsed = item.position(at: Date())
         item.measuredAt = Date()
         item.playing = false
         nowPlaying = item
-    }
-
-    /// The player may not have taken the first pause before the Mac slept. Pausing twice changes nothing.
-    func keepPausedAfterWake() {
-        guard pausedForSleep else { return }
-        pausedForSleep = false
-        adapter?.send(MediaCommand.pause)
     }
 
     private func schedule(every interval: TimeInterval, _ action: @escaping @MainActor (AppModel) -> Void) {
@@ -541,11 +567,15 @@ final class AppModel: ObservableObject {
                               battery: batteryPercent, charging: isCharging, hour: Calendar.current.component(.hour, from: Date()))
     }
 
-    func show(_ item: NowPlaying?) {
+    func show(_ item: NowPlaying?, at now: Date = Date()) {
         if item?.artwork != nowPlaying?.artwork { artwork = item?.artwork.flatMap(NSImage.init(data:)) }
         if item?.bundleID != nowPlaying?.bundleID { musicSource = item.map { Self.appName($0.bundleID) } ?? "" }
         if let item, item.playing, item.title != nowPlaying?.title, announceTracks, !isExpanded { announce() }
         if item != nowPlaying { nowPlaying = item }
+        if item?.playing == true, now < quietUntil {
+            Self.sleepLog.notice("Player started by itself after waking, pausing it")
+            pausePlayer()
+        }
     }
 
     private static func appName(_ bundleID: String) -> String {
@@ -561,6 +591,7 @@ final class AppModel: ObservableObject {
     }
 
     func media(_ action: MediaAction) {
+        quietUntil = .distantPast   // A press in the island is the user asking to listen.
         if let adapter, let item = nowPlaying {
             switch action {
             case .toggle:

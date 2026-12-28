@@ -460,26 +460,57 @@ final class SitePlayerTests: XCTestCase {
 }
 
 @MainActor final class SleepPauseTests: XCTestCase {
-    private func model() -> AppModel {
+    private let start = Date(timeIntervalSince1970: 1_000_000)
+
+    private func song(playing: Bool) -> NowPlaying? {
+        NowPlaying(state: ["title": "Песня", "playing": playing, "bundleIdentifier": "com.apple.Safari"])
+    }
+
+    private func model(playing: Bool) -> AppModel {
         let defaults = UserDefaults(suiteName: "SleepPauseTests")!
         defaults.removePersistentDomain(forName: "SleepPauseTests")
         let model = AppModel(defaults: defaults)
-        model.show(NowPlaying(state: ["title": "Песня", "playing": true, "bundleIdentifier": "com.apple.Safari"]))
+        model.show(song(playing: playing))
         return model
     }
 
-    func testClosingTheLidPausesAndWakingStaysPaused() {
-        let model = model()
+    func testClosingTheLidPauses() {
+        let model = model(playing: true)
         model.pauseForSleep()
-        XCTAssertEqual(model.nowPlaying?.playing, false)
-        model.keepPausedAfterWake()
         XCTAssertEqual(model.nowPlaying?.playing, false)
     }
 
+    func testPageThatStartsItselfAfterWakingIsPaused() {
+        let model = model(playing: false)
+        model.pauseForSleep()
+        model.stayQuietAfterWake(now: start)
+        model.show(song(playing: true), at: start + 0.3)
+        XCTAssertEqual(model.nowPlaying?.playing, false)
+        model.show(song(playing: true), at: start + AppModel.quietAfterWake + 1)
+        XCTAssertEqual(model.nowPlaying?.playing, true)
+    }
+
+    func testPlayPressedInTheIslandIsKept() {
+        let model = model(playing: false)
+        model.pauseForSleep()
+        model.stayQuietAfterWake(now: start)
+        model.media(.toggle)
+        model.show(song(playing: true), at: start + 1)
+        XCTAssertEqual(model.nowPlaying?.playing, true)
+    }
+
+    func testScreenWakingWithoutSleepChangesNothing() {
+        let model = model(playing: true)
+        model.screensWoke(now: start)
+        model.show(song(playing: true), at: start + 1)
+        XCTAssertEqual(model.nowPlaying?.playing, true)
+    }
+
     func testCanBeSwitchedOff() {
-        let model = model()
+        let model = model(playing: true)
         model.pauseOnSleep = false
         model.pauseForSleep()
+        model.stayQuietAfterWake(now: start)
         XCTAssertEqual(model.nowPlaying?.playing, true)
     }
 }

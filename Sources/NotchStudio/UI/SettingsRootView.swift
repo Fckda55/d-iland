@@ -144,8 +144,8 @@ struct SettingsRootView: View {
 
     @ViewBuilder private var music: some View {
         Section {
-            Toggle("Ставить на паузу, когда закрываете крышку", isOn: $model.pauseOnSleep)
-        } header: { Text("Крышка и сон") } footer: { Text("Иначе после открытия MacBook музыка сама продолжает играть.") }
+            Toggle("Не включать музыку и видео после открытия крышки", isOn: $model.pauseOnSleep)
+        } header: { Text("Крышка и сон") } footer: { Text("При закрытии крышки ставится пауза. Если после открытия сайт сам начнёт играть, он тоже будет остановлен.") }
 
         Section {
             Toggle("Лайк, повтор и перемешивание в SoundCloud и Spotify", isOn: $model.siteControls)
